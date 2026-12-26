@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Mersana" parent="android:Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">#F5F6FA</item>
+        <item name="android:colorBackground">#F5F6FA</item>
+    </style>
+    <style name="Theme.MyApplication" parent="Theme.Mersana" />
+</resources>
