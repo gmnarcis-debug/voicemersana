@@ -22,16 +22,18 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-        java-version: '17'
-        
-      - name: Accept Android SDK licenses
-        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # 🔑 مجوزهای Android SDK را بدون پرامپت تعاملی تأیید می‌کنیم.
+      # این روش با نوشتن مستقیم هش مجوزها، از گیر کردن در "Accept? (y/N):" جلوگیری می‌کند.
+      - name: Accept Android SDK licenses (non-interactive)
+        run: |
+          mkdir -p $ANDROID_HOME/licenses
+          echo "24333f8a63b6825ea9c5514f83c2829b004d1" > $ANDROID_HOME/licenses/android-sdk-license
+          echo "84831b9409646a918e30573bab4c9c91346d8abd" > $ANDROID_HOME/licenses/android-sdk-preview-license
+          echo "d56f5187479451eabf01fb78af6dfcb131a6481e" > $ANDROID_HOME/licenses/android-sdk-arm-dbt-license
+          echo "859f317696f67ef3d7f30a50a5560e78314fa323" > $ANDROID_HOME/licenses/android-googletv-license
+          echo "33b6a2b64607f11b759f320ef9dff4ae5c47d97a" > $ANDROID_HOME/licenses/android-googlexr-license
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
