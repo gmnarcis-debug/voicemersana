@@ -31,6 +31,32 @@ sealed class SpeechRecognitionState {
 }
 
 /**
+ * Local-only runtime diagnostics for verifying the microphone -> AudioRecord -> Vosk chain.
+ * Never transmitted over any network.
+ */
+data class SpeechDiagnostics(
+    val micPermissionGranted: Boolean = false,
+    val audioRecordState: String = "IDLE",
+    val audioSourceName: String = "NONE",
+    val bufferSizeBytes: Int = 0,
+    val modelLoadStatus: String = "NOT_LOADED",
+    val activeModelPath: String = "",
+    val activeLanguageCode: String = SpeechLanguage.FA.code,
+    val hardwareSampleRateHz: Int = 0,
+    val voskSampleRateHz: Int = 16000,
+    val bytesReceivedFromMic: Long = 0L,
+    val framesSentToVosk: Long = 0L,
+    val bytesSentToVosk: Long = 0L,
+    val lastRecognizerStatus: String = "IDLE",
+    val lastError: String = "",
+    val lastPartialText: String = "",
+    val lastFinalText: String = ""
+) {
+    val isResamplingActive: Boolean
+        get() = hardwareSampleRateHz > 0 && hardwareSampleRateHz != voskSampleRateHz
+}
+
+/**
  * Status of an imported offline Vosk model directory on app-private storage.
  */
 data class VoskModelInfo(

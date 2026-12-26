@@ -62,13 +62,13 @@ class RuleBasedCommandParser(
     private fun classifyCandidate(normalized: String): ActionType {
         val lower = normalized.lowercase()
         return when {
-            lower.contains("چراغ") || lower.contains("flashlight") -> ActionType.TOGGLE_FLASHLIGHT
-            lower.contains("روشنایی") || lower.contains("brightness") -> ActionType.ADJUST_BRIGHTNESS
-            lower.contains("صدا") || lower.contains("volume") || lower.contains("media") -> ActionType.MEDIA_CONTROL
-            lower.contains("تماس") || lower.contains("call") -> ActionType.CALL_CONTACT
-            lower.contains("پیام") || lower.contains("message") || lower.contains("sms") -> ActionType.SEND_MESSAGE
+            lower.contains("چراغ") || lower.contains("فلش") || lower.contains("flashlight") -> ActionType.TOGGLE_FLASHLIGHT
+            lower.contains("روشنایی") || lower.contains("نور ") || lower.contains("brightness") -> ActionType.ADJUST_BRIGHTNESS
+            lower.contains("صدا") || lower.contains("آهنگ") || lower.contains("موزیک") || lower.contains("موسیقی") || lower.contains("music") || lower.contains("volume") || lower.contains("media") -> ActionType.MEDIA_CONTROL
+            lower.contains("تماس") || lower.contains("زنگ بزن") || lower.contains("call") -> ActionType.CALL_CONTACT
+            lower.contains("پیام") || lower.contains("اس ام اس") || lower.contains("message") || lower.contains("sms") -> ActionType.SEND_MESSAGE
             lower.contains("فایل") || lower.contains("file") -> ActionType.FILE_SEARCH
-            lower.contains("باز کن") || lower.contains("open ") -> ActionType.OPEN_APP
+            lower.contains("باز کن") || lower.contains("بازکن") || lower.contains("باز بکن") || lower.contains("open ") -> ActionType.OPEN_APP
             else -> ActionType.UNKNOWN
         }
     }

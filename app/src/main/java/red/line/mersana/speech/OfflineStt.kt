@@ -29,6 +29,7 @@ interface SpeechRecognitionEngine {
     val recognitionState: StateFlow<SpeechRecognitionState>
     val activeLanguage: StateFlow<SpeechLanguage>
     val modelStatuses: StateFlow<Map<SpeechLanguage, VoskModelInfo>>
+    val diagnostics: StateFlow<SpeechDiagnostics>
 
     suspend fun initialize(language: CommandLanguage): MersanaResult<Unit>
     suspend fun setLanguage(language: SpeechLanguage): MersanaResult<Unit>
@@ -82,6 +83,9 @@ class PlannedOfflineSttContract : SpeechRecognitionEngine {
         }
     )
     override val modelStatuses: StateFlow<Map<SpeechLanguage, VoskModelInfo>> = _modelStatuses.asStateFlow()
+
+    private val _diagnostics = MutableStateFlow(SpeechDiagnostics())
+    override val diagnostics: StateFlow<SpeechDiagnostics> = _diagnostics.asStateFlow()
 
     override suspend fun initialize(language: CommandLanguage): MersanaResult<Unit> =
         MersanaResult.Deferred("Offline STT (${language.code})", "در مراحل بعدی فعال می‌شود.")

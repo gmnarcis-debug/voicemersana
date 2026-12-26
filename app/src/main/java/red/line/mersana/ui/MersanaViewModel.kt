@@ -22,6 +22,7 @@ import red.line.mersana.permissions.PermissionSnapshot
 import red.line.mersana.service.VoiceForegroundService
 import red.line.mersana.service.VoiceServiceRuntimeState
 import red.line.mersana.speech.ModelDownloadState
+import red.line.mersana.speech.SpeechDiagnostics
 import red.line.mersana.speech.SpeechLanguage
 import red.line.mersana.speech.SpeechRecognitionState
 import red.line.mersana.speech.SpeechResult
@@ -65,6 +66,7 @@ class MersanaViewModel(
     val speechRecognitionState: StateFlow<SpeechRecognitionState> = container.sttEngine.recognitionState
     val speechLanguage: StateFlow<SpeechLanguage> = container.sttEngine.activeLanguage
     val modelStatuses: StateFlow<Map<SpeechLanguage, VoskModelInfo>> = container.sttEngine.modelStatuses
+    val speechDiagnostics: StateFlow<SpeechDiagnostics> = container.sttEngine.diagnostics
     val downloadStates: StateFlow<Map<SpeechLanguage, ModelDownloadState>> = container.modelDownloadManager.downloadStates
 
     private val _lastSpeechResult = MutableStateFlow<SpeechResult?>(null)

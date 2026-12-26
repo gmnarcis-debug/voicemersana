@@ -28,13 +28,13 @@ import red.line.mersana.speech.DataStoreDownloadRecordStore
 import red.line.mersana.speech.DownloadRecordStore
 import red.line.mersana.speech.ModelDownloadManager
 import red.line.mersana.speech.PlannedOfflineTtsContract
-import red.line.mersana.speech.PlannedWakeWordContract
+import red.line.mersana.speech.VoskWakeWordEngine
+import red.line.mersana.actions.DeviceCommandRunner
 import red.line.mersana.speech.SystemDownloadGateway
 import red.line.mersana.speech.SpeechModelManager
 import red.line.mersana.speech.SpeechRecognitionEngine
 import red.line.mersana.speech.TextToSpeechEngine
 import red.line.mersana.speech.VoskSpeechRecognitionEngine
-import red.line.mersana.speech.WakeWordEngine
 
 /**
  * Clean manual dependency injection container for Mersana Stage 1.
@@ -79,7 +79,10 @@ class AppContainer(context: Context) {
     val sttEngine: SpeechRecognitionEngine by lazy {
         VoskSpeechRecognitionEngine(speechModelManager, audioRecorder)
     }
-    val wakeWordEngine: WakeWordEngine by lazy { PlannedWakeWordContract() }
+    val wakeWordEngine: VoskWakeWordEngine by lazy {
+        VoskWakeWordEngine(speechModelManager, { AndroidAudioRecorder(appContext) }, { sttEngine.activeLanguage.value })
+    }
+    val deviceCommandRunner: DeviceCommandRunner by lazy { DeviceCommandRunner(appContext, commandValidator) }
     val ttsEngine: TextToSpeechEngine by lazy { PlannedOfflineTtsContract() }
 
     val voiceController: VoiceController by lazy {

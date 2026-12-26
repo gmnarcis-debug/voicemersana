@@ -3,10 +3,10 @@
     <string name="app_name_fa">مرسانا</string>
     <string name="app_full_name">Mersana – Offline Voice Assistant</string>
     <string name="accessibility_service_label">سرویس دسترس‌پذیری مرسانا (Mersana)</string>
-    <string name="accessibility_service_description">سرویس پایه دسترس‌پذیری مرسانا برای گزارش وضعیت اتصال در مرحله اول زیرساخت. هیچ کنترلی روی برنامه‌های دیگر در این مرحله اجرا نمی‌شود.</string>
+    <string name="accessibility_service_description">برای باز کردن برنامه‌ها با فرمان صوتی از پس‌زمینه. محتوای صفحه خوانده نمی‌شود.</string>
     <string name="notification_channel_name">وضعیت سرویس صوتی مرسانا</string>
     <string name="notification_channel_description">اعلان دائمی برای نمایش وضعیت سرویس پس‌زمینه آفلاین مرسانا و امکان توقف فوری.</string>
-    <string name="notification_service_title">مرسانا آماده است (حالت زیرساخت)</string>
-    <string name="notification_service_text">سرویس آفلاین فعال است. شنود دائمی در مراحل بعدی اضافه می‌شود.</string>
+    <string name="notification_service_title">مرسانا فعال است</string>
+    <string name="notification_service_text">بگویید «مرسانا» و سپس فرمان را بگویید.</string>
     <string name="notification_action_stop">توقف فوری</string>
 </resources>

@@ -10,15 +10,19 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.vosk.LibVosk
+import org.vosk.LogLevel
 import org.vosk.Model
 import org.vosk.Recognizer
 import red.line.mersana.commands.CommandLanguage
 import red.line.mersana.core.MersanaResult
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -38,12 +42,21 @@ interface VoskRecognizerBackend {
 /**
  * Production native Vosk Android backend backed by `org.vosk.Model` & `org.vosk.Recognizer`.
  * Runs 100% offline inside the device using JNA native libraries.
+ * Never swallows null-recognizer or missing-directory errors.
  */
 class NativeVoskBackend : VoskRecognizerBackend {
+    @Volatile
     private var model: Model? = null
+
+    @Volatile
     private var recognizer: Recognizer? = null
 
     override fun loadModel(modelPath: String, sampleRateHz: Float) {
+        val dir = File(modelPath)
+        if (!dir.exists() || !dir.isDirectory) {
+            throw IllegalArgumentException("Vosk model directory does not exist: $modelPath")
+        }
+        runCatching { LibVosk.setLogLevel(LogLevel.INFO) }
         close()
         val loadedModel = Model(modelPath)
         try {
@@ -57,18 +70,30 @@ class NativeVoskBackend : VoskRecognizerBackend {
     }
 
     override fun acceptAudio(buffer: ByteArray, length: Int): Boolean {
-        val rec = recognizer ?: return false
-        return rec.acceptWaveForm(buffer, length)
+        val rec = recognizer ?: throw IllegalStateException("Vosk Recognizer is not initialized.")
+        val evenLength = length.coerceAtMost(buffer.size) and 1.inv()
+        if (evenLength < 2) return false
+        return rec.acceptWaveForm(buffer, evenLength)
     }
 
-    override fun getPartialJson(): String = recognizer?.partialResult ?: ""
+    override fun getPartialJson(): String {
+        val rec = recognizer ?: throw IllegalStateException("Vosk Recognizer is not initialized.")
+        return rec.partialResult ?: ""
+    }
 
-    override fun getResultJson(): String = recognizer?.result ?: ""
+    override fun getResultJson(): String {
+        val rec = recognizer ?: throw IllegalStateException("Vosk Recognizer is not initialized.")
+        return rec.result ?: ""
+    }
 
-    override fun getFinalResultJson(): String = recognizer?.finalResult ?: ""
+    override fun getFinalResultJson(): String {
+        val rec = recognizer ?: throw IllegalStateException("Vosk Recognizer is not initialized.")
+        return rec.finalResult ?: ""
+    }
 
     override fun resetRecognizer() {
-        runCatching { recognizer?.reset() }
+        val rec = recognizer ?: throw IllegalStateException("Vosk Recognizer is not initialized.")
+        rec.reset()
     }
 
     override fun close() {
@@ -82,11 +107,12 @@ class NativeVoskBackend : VoskRecognizerBackend {
 }
 
 /**
- * Real offline Vosk Speech-to-Text engine for Mersana Stage 2.
+ * Real offline Vosk Speech-to-Text engine for Mersana.
  * - Lazy loads models off the main thread (`Dispatchers.IO`)
  * - Caches loaded model per language so repeated commands do not reload from disk
- * - Guarantees single active recording session with strict Mutex + AtomicBoolean locks
- * - Safely releases AudioRecord & Vosk native memory on stop/cancel/release
+ * - Resamples non-16kHz hardware audio cleanly to 16kHz mono PCM16 before feeding Vosk
+ * - Enforces even-byte 16-bit frame alignment and surfaces every real AudioRecord/Vosk error
+ * - Publishes strictly local [SpeechDiagnostics] for transparent troubleshooting
  * - Produces ZERO fake/placeholder transcripts
  */
 class VoskSpeechRecognitionEngine(
@@ -123,6 +149,15 @@ class VoskSpeechRecognitionEngine(
     )
     override val recognitionState: StateFlow<SpeechRecognitionState> = _recognitionState.asStateFlow()
 
+    private val _diagnostics = MutableStateFlow(
+        SpeechDiagnostics(
+            micPermissionGranted = audioRecorder.hasMicrophonePermission(),
+            activeLanguageCode = SpeechLanguage.FA.code,
+            voskSampleRateHz = Pcm16MonoResampler.TARGET_SAMPLE_RATE_HZ
+        )
+    )
+    override val diagnostics: StateFlow<SpeechDiagnostics> = _diagnostics.asStateFlow()
+
     override val isModelAvailable: Boolean
         get() = modelManager.getModelInfo(_activeLanguage.value).isValid
 
@@ -150,6 +185,7 @@ class VoskSpeechRecognitionEngine(
         _modelStatuses.value = statuses
         val current = _activeLanguage.value
         val currentInfo = statuses[current]
+        val permission = audioRecorder.hasMicrophonePermission()
         if (currentInfo == null || !currentInfo.isValid) {
             if (loadedLanguage == current) {
                 backend.close()
@@ -159,10 +195,28 @@ class VoskSpeechRecognitionEngine(
                 _state.value = if (hasAnyValidModel()) SttEngineState.Idle else SttEngineState.NotInstalled
                 _recognitionState.value = buildInitialRecognitionState(current)
             }
-        } else if (!isSessionActive.get()) {
-            _state.value = SttEngineState.Idle
-            if (_recognitionState.value is SpeechRecognitionState.ModelMissing) {
-                _recognitionState.value = SpeechRecognitionState.Idle
+            _diagnostics.update {
+                it.copy(
+                    micPermissionGranted = permission,
+                    activeLanguageCode = current.code,
+                    activeModelPath = currentInfo?.modelPath.orEmpty(),
+                    modelLoadStatus = if (currentInfo?.isInstalled == true) "INVALID" else "MISSING"
+                )
+            }
+        } else {
+            if (!isSessionActive.get()) {
+                _state.value = SttEngineState.Idle
+                if (_recognitionState.value is SpeechRecognitionState.ModelMissing) {
+                    _recognitionState.value = SpeechRecognitionState.Idle
+                }
+            }
+            _diagnostics.update {
+                it.copy(
+                    micPermissionGranted = permission,
+                    activeLanguageCode = current.code,
+                    activeModelPath = currentInfo.modelPath.orEmpty(),
+                    modelLoadStatus = if (loadedLanguage == current) "LOADED" else "READY_ON_DISK"
+                )
             }
         }
     }
@@ -184,6 +238,15 @@ class VoskSpeechRecognitionEngine(
                     "Offline English model (${language.recommendedModelName}) is not installed."
                 }
                 _recognitionState.value = SpeechRecognitionState.ModelMissing(language, msg)
+                _diagnostics.update {
+                    it.copy(
+                        micPermissionGranted = audioRecorder.hasMicrophonePermission(),
+                        activeLanguageCode = language.code,
+                        activeModelPath = "",
+                        modelLoadStatus = "MISSING",
+                        lastError = "MODEL_NOT_INSTALLED: $msg"
+                    )
+                }
                 return@withLock MersanaResult.Error("MODEL_NOT_INSTALLED", msg)
             }
 
@@ -191,11 +254,28 @@ class VoskSpeechRecognitionEngine(
                 val msg = info.validationIssue ?: "ساختار مدل نامعتبر است."
                 _state.value = SttEngineState.Error(msg)
                 _recognitionState.value = SpeechRecognitionState.Error("MODEL_INVALID", msg)
+                _diagnostics.update {
+                    it.copy(
+                        micPermissionGranted = audioRecorder.hasMicrophonePermission(),
+                        activeLanguageCode = language.code,
+                        activeModelPath = info.modelPath.orEmpty(),
+                        modelLoadStatus = "INVALID",
+                        lastError = "MODEL_INVALID: $msg"
+                    )
+                }
                 return@withLock MersanaResult.Error("MODEL_INVALID", msg)
             }
 
             _state.value = SttEngineState.Idle
             _recognitionState.value = SpeechRecognitionState.Idle
+            _diagnostics.update {
+                it.copy(
+                    micPermissionGranted = audioRecorder.hasMicrophonePermission(),
+                    activeLanguageCode = language.code,
+                    activeModelPath = info.modelPath.orEmpty(),
+                    modelLoadStatus = if (loadedLanguage == language) "LOADED" else "READY_ON_DISK"
+                )
+            }
             MersanaResult.Success(Unit)
         }
 
@@ -219,26 +299,67 @@ class VoskSpeechRecognitionEngine(
                     }
                     _recognitionState.value = SpeechRecognitionState.ModelMissing(language, msg)
                     _state.value = SttEngineState.NotInstalled
+                    _diagnostics.update {
+                        it.copy(
+                            activeLanguageCode = language.code,
+                            activeModelPath = "",
+                            modelLoadStatus = "MISSING",
+                            lastError = "MODEL_NOT_INSTALLED: $msg"
+                        )
+                    }
                     return@withLock MersanaResult.Error("MODEL_NOT_INSTALLED", msg)
                 }
                 if (!info.isValid || info.modelPath.isNullOrBlank()) {
                     val msg = info.validationIssue ?: "مدل انتخاب‌شده ناقص است."
                     _recognitionState.value = SpeechRecognitionState.Error("MODEL_INVALID", msg)
                     _state.value = SttEngineState.Error(msg)
+                    _diagnostics.update {
+                        it.copy(
+                            activeLanguageCode = language.code,
+                            activeModelPath = info.modelPath.orEmpty(),
+                            modelLoadStatus = "INVALID",
+                            lastError = "MODEL_INVALID: $msg"
+                        )
+                    }
                     return@withLock MersanaResult.Error("MODEL_INVALID", msg)
                 }
 
                 // Skip reload if the exact model is already cached in memory.
                 if (loadedLanguage == language) {
+                    _diagnostics.update {
+                        it.copy(
+                            activeLanguageCode = language.code,
+                            activeModelPath = info.modelPath,
+                            modelLoadStatus = "LOADED"
+                        )
+                    }
                     return@withLock MersanaResult.Success(Unit)
                 }
 
                 _recognitionState.value = SpeechRecognitionState.LoadingModel(language)
+                _diagnostics.update {
+                    it.copy(
+                        activeLanguageCode = language.code,
+                        activeModelPath = info.modelPath,
+                        modelLoadStatus = "LOADING",
+                        lastRecognizerStatus = "LOADING_MODEL"
+                    )
+                }
                 try {
-                    backend.loadModel(info.modelPath, language.sampleRateHz.toFloat())
+                    backend.loadModel(info.modelPath, Pcm16MonoResampler.TARGET_SAMPLE_RATE_HZ.toFloat())
                     loadedLanguage = language
                     _state.value = SttEngineState.Idle
                     _recognitionState.value = SpeechRecognitionState.Idle
+                    _diagnostics.update {
+                        it.copy(
+                            activeLanguageCode = language.code,
+                            activeModelPath = info.modelPath,
+                            modelLoadStatus = "LOADED",
+                            voskSampleRateHz = Pcm16MonoResampler.TARGET_SAMPLE_RATE_HZ,
+                            lastRecognizerStatus = "MODEL_READY",
+                            lastError = ""
+                        )
+                    }
                     MersanaResult.Success(Unit)
                 } catch (oom: OutOfMemoryError) {
                     loadedLanguage = null
@@ -246,6 +367,13 @@ class VoskSpeechRecognitionEngine(
                     val msg = "حافظه کافی برای بارگذاری مدل صوتی در دسترس نیست."
                     _state.value = SttEngineState.Error(msg)
                     _recognitionState.value = SpeechRecognitionState.Error("OUT_OF_MEMORY", msg)
+                    _diagnostics.update {
+                        it.copy(
+                            modelLoadStatus = "FAILED",
+                            lastRecognizerStatus = "ERROR",
+                            lastError = "OUT_OF_MEMORY: $msg"
+                        )
+                    }
                     MersanaResult.Error("OUT_OF_MEMORY", msg, oom)
                 } catch (t: Throwable) {
                     loadedLanguage = null
@@ -253,6 +381,13 @@ class VoskSpeechRecognitionEngine(
                     val msg = "خطا در بارگذاری مدل Vosk: ${t.message ?: "فایل مدل ناسازگار یا خراب است"}"
                     _state.value = SttEngineState.Error(msg)
                     _recognitionState.value = SpeechRecognitionState.Error("MODEL_LOAD_FAILED", msg)
+                    _diagnostics.update {
+                        it.copy(
+                            modelLoadStatus = "FAILED",
+                            lastRecognizerStatus = "ERROR",
+                            lastError = "MODEL_LOAD_FAILED: ${t.javaClass.simpleName}: ${t.message ?: "unknown"}"
+                        )
+                    }
                     MersanaResult.Error("MODEL_LOAD_FAILED", msg, t)
                 }
             }
@@ -260,13 +395,22 @@ class VoskSpeechRecognitionEngine(
 
     override suspend fun startListening(): MersanaResult<Unit> {
         val language = _activeLanguage.value
-        if (!audioRecorder.hasMicrophonePermission()) {
+        val hasPermission = audioRecorder.hasMicrophonePermission()
+        _diagnostics.update { it.copy(micPermissionGranted = hasPermission, activeLanguageCode = language.code) }
+        if (!hasPermission) {
             val msg = if (language == SpeechLanguage.FA) {
                 "مجوز میکروفون (RECORD_AUDIO) صادر نشده است."
             } else {
                 "Microphone permission (RECORD_AUDIO) is denied."
             }
             _recognitionState.value = SpeechRecognitionState.PermissionDenied(msg)
+            _diagnostics.update {
+                it.copy(
+                    audioRecordState = "PERMISSION_DENIED",
+                    lastRecognizerStatus = "BLOCKED",
+                    lastError = "PERMISSION_DENIED: $msg"
+                )
+            }
             return MersanaResult.Error("PERMISSION_DENIED", msg)
         }
 
@@ -285,7 +429,24 @@ class VoskSpeechRecognitionEngine(
         }
 
         accumulatedSegments.clear()
-        backend.resetRecognizer()
+        try {
+            backend.resetRecognizer()
+        } catch (t: Throwable) {
+            isSessionActive.set(false)
+            loadedLanguage = null
+            val msg = "خطا در آماده‌سازی Recognizer: ${t.message ?: t.javaClass.simpleName}"
+            _state.value = SttEngineState.Error(msg)
+            _recognitionState.value = SpeechRecognitionState.Error("RECOGNIZER_RESET_FAILED", msg)
+            _diagnostics.update {
+                it.copy(
+                    modelLoadStatus = "FAILED",
+                    lastRecognizerStatus = "ERROR",
+                    lastError = "RECOGNIZER_RESET_FAILED: ${t.message ?: t.javaClass.simpleName}"
+                )
+            }
+            return MersanaResult.Error("RECOGNIZER_RESET_FAILED", msg, t)
+        }
+
         val recorderStart = audioRecorder.startRecording()
         if (recorderStart is MersanaResult.Error) {
             isSessionActive.set(false)
@@ -295,29 +456,86 @@ class VoskSpeechRecognitionEngine(
             } else {
                 SpeechRecognitionState.Error(recorderStart.code, recorderStart.message)
             }
+            _diagnostics.update {
+                it.copy(
+                    audioRecordState = audioRecorder.captureStateLabel,
+                    audioSourceName = audioRecorder.audioSourceName,
+                    bufferSizeBytes = audioRecorder.bufferSizeBytes,
+                    lastRecognizerStatus = "MIC_START_FAILED",
+                    lastError = "${recorderStart.code}: ${recorderStart.message}"
+                )
+            }
             return recorderStart
         }
 
+        val actualRate = audioRecorder.actualSampleRateHz.takeIf { it > 0 } ?: Pcm16MonoResampler.TARGET_SAMPLE_RATE_HZ
         sessionStartMillis = System.currentTimeMillis()
         _state.value = SttEngineState.Listening
         _recognitionState.value = SpeechRecognitionState.Listening(language = language)
+        _diagnostics.update {
+            it.copy(
+                micPermissionGranted = true,
+                audioRecordState = audioRecorder.captureStateLabel,
+                audioSourceName = audioRecorder.audioSourceName,
+                bufferSizeBytes = audioRecorder.bufferSizeBytes,
+                hardwareSampleRateHz = actualRate,
+                voskSampleRateHz = Pcm16MonoResampler.TARGET_SAMPLE_RATE_HZ,
+                bytesReceivedFromMic = 0L,
+                framesSentToVosk = 0L,
+                bytesSentToVosk = 0L,
+                lastRecognizerStatus = "ACCEPTING",
+                lastError = "",
+                lastPartialText = "",
+                lastFinalText = ""
+            )
+        }
 
         captureJob = scope.launch {
             val buffer = ByteArray(AndroidAudioRecorder.DEFAULT_CHUNK_BYTES)
+            var totalMicBytes = 0L
+            var totalVoskBytes = 0L
+            var totalVoskFrames = 0L
             try {
                 while (isActive && isSessionActive.get()) {
                     val bytesRead = audioRecorder.readChunk(buffer)
                     when {
                         bytesRead > 0 -> {
-                            val rms = computePcmRmsLevel(buffer, bytesRead)
-                            val isEndOfSegment = backend.acceptAudio(buffer, bytesRead)
+                            val evenMicBytes = bytesRead and 1.inv()
+                            if (evenMicBytes < 2) continue
+
+                            totalMicBytes += evenMicBytes
+                            val pcmForVosk = if (actualRate == Pcm16MonoResampler.TARGET_SAMPLE_RATE_HZ) {
+                                buffer
+                            } else {
+                                Pcm16MonoResampler.resampleTo16kHz(
+                                    pcmBytes = buffer,
+                                    length = evenMicBytes,
+                                    inputSampleRateHz = actualRate,
+                                    targetSampleRateHz = Pcm16MonoResampler.TARGET_SAMPLE_RATE_HZ
+                                )
+                            }
+                            val voskLength = if (actualRate == Pcm16MonoResampler.TARGET_SAMPLE_RATE_HZ) {
+                                evenMicBytes
+                            } else {
+                                pcmForVosk.size
+                            }
+                            if (voskLength < 2) continue
+
+                            val rms = computePcmRmsLevel(pcmForVosk, voskLength)
+                            val isEndOfSegment = backend.acceptAudio(pcmForVosk, voskLength)
+                            totalVoskBytes += voskLength
+                            totalVoskFrames += (voskLength / 2)
+
+                            var recStatus = "ACCEPTING"
+                            var latestSegmentText = ""
                             if (isEndOfSegment) {
-                                val segmentText = VoskJsonParser.extractFinalText(backend.getResultJson())
-                                if (segmentText.isNotEmpty()) {
+                                latestSegmentText = VoskJsonParser.extractFinalText(backend.getResultJson())
+                                recStatus = "SEGMENT_RESULT"
+                                if (latestSegmentText.isNotEmpty()) {
                                     if (accumulatedSegments.isNotEmpty()) {
                                         accumulatedSegments.append(' ')
                                     }
-                                    accumulatedSegments.append(segmentText)
+                                    accumulatedSegments.append(latestSegmentText)
                                 }
                             }
                             val partial = VoskJsonParser.extractPartialText(backend.getPartialJson())
@@ -333,14 +551,34 @@ class VoskSpeechRecognitionEngine(
                                 partialText = preview,
                                 rmsLevel = rms
                             )
+                            _diagnostics.update { prev ->
+                                prev.copy(
+                                    audioRecordState = audioRecorder.captureStateLabel,
+                                    bytesReceivedFromMic = totalMicBytes,
+                                    framesSentToVosk = totalVoskFrames,
+                                    bytesSentToVosk = totalVoskBytes,
+                                    lastRecognizerStatus = recStatus,
+                                    lastPartialText = preview.ifBlank { prev.lastPartialText },
+                                    lastFinalText = if (latestSegmentText.isNotEmpty()) latestSegmentText else prev.lastFinalText
+                                )
+                            }
                         }
                         bytesRead == AudioRecord.ERROR_INVALID_OPERATION ||
                             bytesRead == AudioRecord.ERROR_BAD_VALUE ||
+                            bytesRead == AudioRecord.ERROR_DEAD_OBJECT ||
                             bytesRead == AudioRecord.ERROR -> {
                             if (isSessionActive.get()) {
-                                val msg = "خواندن صدا از میکروفون با خطا متوقف شد."
+                                val detail = audioRecorder.lastErrorMessage.ifBlank { "code=$bytesRead" }
+                                val msg = "خواندن صدا از میکروفون با خطا متوقف شد ($detail)."
                                 _state.value = SttEngineState.Error(msg)
                                 _recognitionState.value = SpeechRecognitionState.Error("MIC_READ_ERROR", msg)
+                                _diagnostics.update {
+                                    it.copy(
+                                        audioRecordState = audioRecorder.captureStateLabel,
+                                        lastRecognizerStatus = "MIC_READ_ERROR",
+                                        lastError = "MIC_READ_ERROR: $detail"
+                                    )
+                                }
                                 isSessionActive.set(false)
                             }
                             break
@@ -350,12 +588,26 @@ class VoskSpeechRecognitionEngine(
             } catch (_: CancellationException) {
                 // Normal stop/cancel path.
             } catch (t: Throwable) {
+                val detail = "${t.javaClass.simpleName}: ${t.message ?: "unknown"}"
                 val msg = "خطای پردازش صوت: ${t.message ?: "نامشخص"}"
                 _state.value = SttEngineState.Error(msg)
                 _recognitionState.value = SpeechRecognitionState.Error("PROCESSING_ERROR", msg)
+                _diagnostics.update {
+                    it.copy(
+                        lastRecognizerStatus = "ERROR",
+                        lastError = "PROCESSING_ERROR: $detail"
+                    )
+                }
                 isSessionActive.set(false)
             } finally {
                 audioRecorder.stopAndRelease()
+                _diagnostics.update {
+                    if (it.audioRecordState == "RECORDING") {
+                        it.copy(audioRecordState = audioRecorder.captureStateLabel)
+                    } else {
+                        it
+                    }
+                }
             }
         }
 
@@ -376,7 +628,23 @@ class VoskSpeechRecognitionEngine(
         job?.cancel()
         runCatching { job?.join() }
 
-        val finalJson = runCatching { backend.getFinalResultJson() }.getOrDefault("")
+        val finalJson = try {
+            backend.getFinalResultJson()
+        } catch (t: Throwable) {
+            val detail = "${t.javaClass.simpleName}: ${t.message ?: "unknown"}"
+            val msg = "خطا در دریافت نتیجه نهایی Vosk: ${t.message ?: "نامشخص"}"
+            _state.value = SttEngineState.Error(msg)
+            _recognitionState.value = SpeechRecognitionState.Error("FINALIZE_ERROR", msg)
+            _diagnostics.update {
+                it.copy(
+                    audioRecordState = audioRecorder.captureStateLabel,
+                    lastRecognizerStatus = "ERROR",
+                    lastError = "FINALIZE_ERROR: $detail"
+                )
+            }
+            return@withContext MersanaResult.Error("FINALIZE_ERROR", msg, t)
+        }
+
         val tailText = VoskJsonParser.extractFinalText(finalJson)
         if (tailText.isNotEmpty()) {
             if (accumulatedSegments.isNotEmpty()) {
@@ -397,6 +665,13 @@ class VoskSpeechRecognitionEngine(
 
         _state.value = SttEngineState.Idle
         _recognitionState.value = SpeechRecognitionState.Result(result)
+        _diagnostics.update {
+            it.copy(
+                audioRecordState = audioRecorder.captureStateLabel,
+                lastRecognizerStatus = "FINALIZED",
+                lastFinalText = fullText
+            )
+        }
         MersanaResult.Success(result)
     }
 
@@ -410,6 +685,12 @@ class VoskSpeechRecognitionEngine(
         captureJob?.cancel()
         captureJob = null
         accumulatedSegments.clear()
+        _diagnostics.update {
+            it.copy(
+                audioRecordState = audioRecorder.captureStateLabel,
+                lastRecognizerStatus = if (resetState) "IDLE" else it.lastRecognizerStatus
+            )
+        }
         if (resetState) {
             _state.value = if (hasAnyValidModel()) SttEngineState.Idle else SttEngineState.NotInstalled
             _recognitionState.value = buildInitialRecognitionState(_activeLanguage.value)
@@ -422,5 +703,11 @@ class VoskSpeechRecognitionEngine(
         backend.close()
         _state.value = if (hasAnyValidModel()) SttEngineState.Idle else SttEngineState.NotInstalled
         _recognitionState.value = buildInitialRecognitionState(_activeLanguage.value)
+        _diagnostics.update {
+            it.copy(
+                modelLoadStatus = "NOT_LOADED",
+                lastRecognizerStatus = "RELEASED"
+            )
+        }
     }
 }

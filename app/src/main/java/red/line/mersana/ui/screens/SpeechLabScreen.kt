@@ -62,12 +62,14 @@ import red.line.mersana.commands.ActionType
 import red.line.mersana.commands.CommandModel
 import red.line.mersana.permissions.PermissionSnapshot
 import red.line.mersana.speech.ModelDownloadState
+import red.line.mersana.speech.SpeechDiagnostics
 import red.line.mersana.speech.SpeechLanguage
 import red.line.mersana.speech.SpeechRecognitionState
 import red.line.mersana.speech.SpeechResult
 import red.line.mersana.speech.VoskModelInfo
 import red.line.mersana.ui.DryRunFeedback
 import red.line.mersana.ui.components.MersanaSectionCard
+import red.line.mersana.ui.components.SpeechDiagnosticsCard
 import red.line.mersana.ui.components.SpeechModelDownloadCard
 import red.line.mersana.ui.components.StatusPill
 import red.line.mersana.ui.theme.LocalMersanaSemanticColors
@@ -80,6 +82,7 @@ fun SpeechLabScreen(
     activeLanguage: SpeechLanguage,
     modelStatuses: Map<SpeechLanguage, VoskModelInfo>,
     downloadStates: Map<SpeechLanguage, ModelDownloadState>,
+    diagnostics: SpeechDiagnostics,
     recognitionState: SpeechRecognitionState,
     lastSpeechResult: SpeechResult?,
     parsedCommand: CommandModel?,
@@ -669,6 +672,15 @@ fun SpeechLabScreen(
                     }
                 }
             }
+        }
+
+        // Local-only STT & AudioRecord diagnostics card
+        item {
+            SpeechDiagnosticsCard(
+                diagnostics = diagnostics,
+                micPermissionGranted = permissions.microphoneGranted,
+                isRtl = isRtl
+            )
         }
 
         // Alternative manual ZIP import card (preserved from Stage 2)

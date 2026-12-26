@@ -14,6 +14,7 @@ class MersanaAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         _isConnected.value = true
         _lastStatusTimestamp.value = System.currentTimeMillis()
     }
@@ -33,12 +34,18 @@ class MersanaAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        instance = null
         _isConnected.value = false
         _lastStatusTimestamp.value = System.currentTimeMillis()
         super.onDestroy()
     }
 
     companion object {
+        /** Used only to launch apps the user asked for by voice. */
+        @Volatile
+        var instance: MersanaAccessibilityService? = null
+            private set
+
         private val _isConnected = MutableStateFlow(false)
         val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
 

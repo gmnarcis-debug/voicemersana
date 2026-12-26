@@ -72,6 +72,7 @@ fun MersanaApp(viewModel: MersanaViewModel) {
     val speechRecognitionState by viewModel.speechRecognitionState.collectAsStateWithLifecycle()
     val speechLanguage by viewModel.speechLanguage.collectAsStateWithLifecycle()
     val modelStatuses by viewModel.modelStatuses.collectAsStateWithLifecycle()
+    val speechDiagnostics by viewModel.speechDiagnostics.collectAsStateWithLifecycle()
     val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
     val lastSpeechResult by viewModel.lastSpeechResult.collectAsStateWithLifecycle()
     val parsedSpeechCommand by viewModel.parsedSpeechCommand.collectAsStateWithLifecycle()
@@ -194,6 +195,7 @@ fun MersanaApp(viewModel: MersanaViewModel) {
                                 activeLanguage = speechLanguage,
                                 modelStatuses = modelStatuses,
                                 downloadStates = downloadStates,
+                                diagnostics = speechDiagnostics,
                                 recognitionState = speechRecognitionState,
                                 lastSpeechResult = lastSpeechResult,
                                 parsedCommand = parsedSpeechCommand,

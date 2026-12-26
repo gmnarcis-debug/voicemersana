@@ -3,6 +3,7 @@ package red.line.mersana
 import android.media.AudioRecord
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -20,6 +21,8 @@ import red.line.mersana.commands.ExecutionStatus
 import red.line.mersana.commands.RuleBasedCommandParser
 import red.line.mersana.core.MersanaResult
 import red.line.mersana.speech.AudioRecorder
+import red.line.mersana.speech.NativeVoskBackend
+import red.line.mersana.speech.Pcm16MonoResampler
 import red.line.mersana.speech.SpeechLanguage
 import red.line.mersana.speech.SpeechModelManager
 import red.line.mersana.speech.SpeechRecognitionState
@@ -43,6 +46,8 @@ class OfflineSttEngineTest {
     private class FakeAudioRecorder(
         var micPermission: Boolean = true,
         var startError: MersanaResult.Error? = null,
+        override val actualSampleRateHz: Int = 16000,
+        override val audioSourceName: String = "VOICE_RECOGNITION",
         var chunkBehavior: (ByteArray) -> Int = { buf ->
             buf.fill(0)
             64
@@ -50,12 +55,19 @@ class OfflineSttEngineTest {
     ) : AudioRecorder {
         override var isRecording: Boolean = false
         override val sampleRateHz: Int = 16000
+        override val captureStateLabel: String
+            get() = if (isRecording) "RECORDING" else if (startError != null) "INIT_FAILED" else "RELEASED"
+        override val bufferSizeBytes: Int = 4096
+        override var lastErrorMessage: String = ""
         var releaseCount: Int = 0
 
         override fun hasMicrophonePermission(): Boolean = micPermission
 
         override fun startRecording(): MersanaResult<Unit> {
-            startError?.let { return it }
+            startError?.let {
+                lastErrorMessage = it.message
+                return it
+            }
             isRecording = true
             return MersanaResult.Success(Unit)
         }
@@ -74,28 +86,37 @@ class OfflineSttEngineTest {
         var nextPartialJson: String = "",
         var nextResultJson: String = "",
         var finalJson: String = "",
-        var throwOnLoad: Throwable? = null
+        var acceptReturnsTrueOnCall: Int = -1,
+        var throwOnLoad: Throwable? = null,
+        var throwOnFinalize: Throwable? = null
     ) : VoskRecognizerBackend {
         var loadCount: Int = 0
         var closeCount: Int = 0
         var resetCount: Int = 0
         var lastLoadedPath: String? = null
+        var lastSampleRate: Float = 0f
         var acceptCallCount: Int = 0
+        val acceptedLengths = mutableListOf<Int>()
 
         override fun loadModel(modelPath: String, sampleRateHz: Float) {
             throwOnLoad?.let { throw it }
             loadCount++
             lastLoadedPath = modelPath
+            lastSampleRate = sampleRateHz
         }
 
         override fun acceptAudio(buffer: ByteArray, length: Int): Boolean {
             acceptCallCount++
-            return false
+            acceptedLengths.add(length)
+            return acceptCallCount == acceptReturnsTrueOnCall
         }
 
         override fun getPartialJson(): String = nextPartialJson
         override fun getResultJson(): String = nextResultJson
-        override fun getFinalResultJson(): String = finalJson
+        override fun getFinalResultJson(): String {
+            throwOnFinalize?.let { throw it }
+            return finalJson
+        }
 
         override fun resetRecognizer() {
             resetCount++
@@ -196,33 +217,49 @@ class OfflineSttEngineTest {
         assertTrue(missingRes is MersanaResult.Error)
         assertEquals("MODEL_NOT_INSTALLED", (missingRes as MersanaResult.Error).code)
         assertTrue(engine.recognitionState.value is SpeechRecognitionState.ModelMissing)
+        assertEquals("MISSING", engine.diagnostics.value.modelLoadStatus)
 
         recorder.micPermission = false
         val deniedRes = engine.startListening()
         assertTrue(deniedRes is MersanaResult.Error)
         assertEquals("PERMISSION_DENIED", (deniedRes as MersanaResult.Error).code)
         assertTrue(engine.recognitionState.value is SpeechRecognitionState.PermissionDenied)
+        assertFalse(engine.diagnostics.value.micPermissionGranted)
     }
 
     @Test
-    fun `engine handles microphone busy error and corrupt model load failure`() = runTest {
-        val manager = SpeechModelManager(tempFolder.newFolder("vosk_errors"))
+    fun `engine handles AudioRecord startup failure DEAD_OBJECT and corrupt model load failure`() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val manager = SpeechModelManager(tempFolder.newFolder("vosk_errors"), dispatcher)
         manager.importModelFromZipStream(
             ByteArrayInputStream(validModelZip("vosk-model-small-en-us-0.15")),
             SpeechLanguage.EN
         )
+
         val busyRecorder = FakeAudioRecorder(
             micPermission = true,
-            startError = MersanaResult.Error("MIC_BUSY", "Mic busy")
+            startError = MersanaResult.Error("MIC_INIT_FAILED", "Init failed")
         )
         val backend = FakeVoskBackend()
-        val dispatcher = StandardTestDispatcher(testScheduler)
         val engine = VoskSpeechRecognitionEngine(manager, busyRecorder, backend, dispatcher)
         engine.setLanguage(SpeechLanguage.EN)
 
         val startRes = engine.startListening()
         assertTrue(startRes is MersanaResult.Error)
-        assertEquals("MIC_BUSY", (startRes as MersanaResult.Error).code)
+        assertEquals("MIC_INIT_FAILED", (startRes as MersanaResult.Error).code)
+        assertTrue(engine.diagnostics.value.lastError.contains("MIC_INIT_FAILED"))
+
+        // ERROR_DEAD_OBJECT during readChunk stops cleanly and surfaces error
+        val deadRecorder = FakeAudioRecorder(
+            chunkBehavior = { AudioRecord.ERROR_DEAD_OBJECT }
+        )
+        val deadEngine = VoskSpeechRecognitionEngine(manager, deadRecorder, FakeVoskBackend(), dispatcher)
+        deadEngine.setLanguage(SpeechLanguage.EN)
+        assertTrue(deadEngine.startListening() is MersanaResult.Success)
+        advanceUntilIdle()
+        assertTrue(deadEngine.recognitionState.value is SpeechRecognitionState.Error)
+        assertEquals("MIC_READ_ERROR", (deadEngine.recognitionState.value as SpeechRecognitionState.Error).code)
+        assertTrue(deadEngine.diagnostics.value.lastError.contains("MIC_READ_ERROR"))
 
         // Corrupt model load failure
         val failingBackend = FakeVoskBackend(throwOnLoad = IllegalStateException("corrupt native model"))
@@ -231,6 +268,76 @@ class OfflineSttEngineTest {
         val loadErr = engine2.startListening()
         assertTrue(loadErr is MersanaResult.Error)
         assertEquals("MODEL_LOAD_FAILED", (loadErr as MersanaResult.Error).code)
+        assertEquals("FAILED", engine2.diagnostics.value.modelLoadStatus)
+    }
+
+    @Test
+    fun `engine streams PCM frames receives Partial Result and FinalResult resamples 48kHz and surfaces finalize errors`() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val manager = SpeechModelManager(tempFolder.newFolder("vosk_stream"), dispatcher)
+        manager.importModelFromZipStream(
+            ByteArrayInputStream(validModelZip("vosk-model-small-fa-0.5")),
+            SpeechLanguage.FA
+        )
+
+        var readCount = 0
+        val recorder48k = FakeAudioRecorder(
+            actualSampleRateHz = 48000,
+            audioSourceName = "MIC",
+            chunkBehavior = { buf ->
+                readCount++
+                when (readCount) {
+                    1 -> {
+                        // Return odd byte count (961) to verify even 16-bit alignment + 48k -> 16k resampling
+                        for (i in 0 until 960 step 2) {
+                            buf[i] = 0x10
+                            buf[i + 1] = 0x04
+                        }
+                        961
+                    }
+                    else -> AudioRecord.ERROR_INVALID_OPERATION
+                }
+            }
+        )
+        val backend = FakeVoskBackend(
+            nextPartialJson = """{"partial": "سلام"}""",
+            nextResultJson = """{"text": "سلام مرسانا"}""",
+            finalJson = """{"text": "چراغ قوه را روشن کن"}""",
+            acceptReturnsTrueOnCall = 1
+        )
+        val engine = VoskSpeechRecognitionEngine(manager, recorder48k, backend, dispatcher)
+        engine.setLanguage(SpeechLanguage.FA)
+
+        assertTrue(engine.startListening() is MersanaResult.Success)
+        advanceUntilIdle()
+
+        // Verify hardware rate was resampled cleanly to 16kHz and passed to Vosk with even byte length
+        assertEquals(16000f, backend.lastSampleRate, 0.01f)
+        assertEquals(1, backend.acceptCallCount)
+        assertEquals(320, backend.acceptedLengths.first()) // 960 bytes @ 48kHz -> 320 bytes @ 16kHz
+        val diag = engine.diagnostics.value
+        assertEquals(48000, diag.hardwareSampleRateHz)
+        assertTrue(diag.isResamplingActive)
+        assertEquals(960L, diag.bytesReceivedFromMic)
+        assertEquals(320L, diag.bytesSentToVosk)
+        assertEquals(160L, diag.framesSentToVosk)
+        assertTrue(diag.lastPartialText.contains("سلام مرسانا"))
+
+        // Finalize combines segment + tail FinalResult
+        val finalized = engine.stopAndFinalize()
+        assertTrue(finalized is MersanaResult.Success)
+        assertEquals("سلام مرسانا چراغ قوه را روشن کن", (finalized as MersanaResult.Success).data.text)
+        assertEquals("FINALIZED", engine.diagnostics.value.lastRecognizerStatus)
+
+        // Restart listening cleanly and verify finalize exception is NOT swallowed
+        readCount = 0
+        backend.throwOnFinalize = IllegalStateException("native finalize crash")
+        recorder48k.chunkBehavior = { AudioRecord.ERROR_INVALID_OPERATION }
+        assertTrue(engine.startListening() is MersanaResult.Success)
+        val errFinalize = engine.stopAndFinalize()
+        assertTrue(errFinalize is MersanaResult.Error)
+        assertEquals("FINALIZE_ERROR", (errFinalize as MersanaResult.Error).code)
+        assertTrue(engine.diagnostics.value.lastError.contains("FINALIZE_ERROR"))
     }
 
     @Test
@@ -248,7 +355,7 @@ class OfflineSttEngineTest {
         val recorder = FakeAudioRecorder(
             chunkBehavior = { buf ->
                 buf.fill(0)
-                AudioRecord.ERROR_INVALID_OPERATION // stop background loop cleanly after first read
+                AudioRecord.ERROR_INVALID_OPERATION
             }
         )
         val backend = FakeVoskBackend(finalJson = """{"text": "چراغ قوه را روشن کن"}""")
@@ -258,8 +365,7 @@ class OfflineSttEngineTest {
 
         // Persian session
         engine.setLanguage(SpeechLanguage.FA)
-        val faStart = engine.startListening()
-        assertTrue(faStart is MersanaResult.Success)
+        assertTrue(engine.startListening() is MersanaResult.Success)
         val faFinal = engine.stopAndFinalize()
         assertTrue(faFinal is MersanaResult.Success)
         val faSpeech = (faFinal as MersanaResult.Success).data
@@ -271,8 +377,7 @@ class OfflineSttEngineTest {
         // English language switch + cached finalize
         backend.finalJson = """{"text": "open settings please"}"""
         engine.setLanguage(SpeechLanguage.EN)
-        val enStart = engine.startListening()
-        assertTrue(enStart is MersanaResult.Success)
+        assertTrue(engine.startListening() is MersanaResult.Success)
         val enFinal = engine.stopAndFinalize()
         assertTrue(enFinal is MersanaResult.Success)
         val enSpeech = (enFinal as MersanaResult.Success).data
@@ -286,6 +391,27 @@ class OfflineSttEngineTest {
         assertTrue(recorder.releaseCount > 0)
         assertTrue(backend.closeCount > 0)
         advanceUntilIdle()
+    }
+
+    @Test
+    fun `NativeVoskBackend throws on null recognizer and Pcm16MonoResampler handles 44100Hz and 48000Hz`() {
+        val uninitialized = NativeVoskBackend()
+        val threwAccept = runCatching { uninitialized.acceptAudio(ByteArray(16), 16) }.isFailure
+        assertTrue("Uninitialized recognizer must throw instead of silently dropping audio", threwAccept)
+        assertTrue(runCatching { uninitialized.getPartialJson() }.isFailure)
+        assertTrue(runCatching { uninitialized.getFinalResultJson() }.isFailure)
+
+        val pcm48k = ByteArray(960) { if (it % 2 == 0) 0 else 10 }
+        val resampled48k = Pcm16MonoResampler.resampleTo16kHz(pcm48k, pcm48k.size, 48000)
+        assertEquals(320, resampled48k.size)
+
+        val pcm44k = ByteArray(882) { if (it % 2 == 0) 0 else 10 }
+        val resampled44k = Pcm16MonoResampler.resampleTo16kHz(pcm44k, pcm44k.size, 44100)
+        assertEquals(320, resampled44k.size)
+
+        val pcm16k = ByteArray(641) { 1 }
+        val aligned16k = Pcm16MonoResampler.resampleTo16kHz(pcm16k, pcm16k.size, 16000)
+        assertEquals(640, aligned16k.size)
     }
 
     @Test

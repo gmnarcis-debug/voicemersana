@@ -1,5 +1,18 @@
 package red.line.mersana.service
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -28,9 +41,7 @@ data class VoiceServiceRuntimeState(
 )
 
 /**
- * Stage 1 Foreground Service skeleton.
- * Manages persistent notification, lifecycle, duplicate-start prevention, and emergency stop.
- * Does NOT capture microphone audio or claim wake-word listening is active.
+ * Foreground service: persistent notification, offline wake-word listening and emergency stop.
  */
 class VoiceForegroundService : Service() {
 
@@ -57,6 +68,9 @@ class VoiceForegroundService : Service() {
             else -> {
                 // Prevent launching multiple overlapping instances.
                 if (_serviceState.value.isRunning) {
+                    // Retry listening, e.g. after the mic permission or model was added.
+                    startForegroundSafely()
+                    startAssistant()
                     return START_NOT_STICKY
                 }
                 val started = startForegroundSafely()
@@ -68,6 +82,7 @@ class VoiceForegroundService : Service() {
                         errorMessage = null
                     )
                     voiceController?.onServiceStarted()
+                    startAssistant()
                 } else {
                     stopSelf()
                 }
@@ -76,10 +91,55 @@ class VoiceForegroundService : Service() {
         }
     }
 
+    private val scope = MainScope()
+
+    private fun startAssistant() {
+        val container = (application as? MersanaApplication)?.container ?: return
+        val engine = container.wakeWordEngine
+        engine.onWake = {
+            runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90).also { tone ->
+                tone.startTone(ToneGenerator.TONE_PROP_BEEP, 200)
+                Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 400)
+            } }
+            report("بله؟ فرمان را بگویید.")
+        }
+        engine.onProblem = { report(it) }
+        engine.onCommand = { text, language ->
+            // Main thread: startActivity, camera and UI feedback.
+            withContext(Dispatchers.Main) {
+                val parsed = container.commandParser.parse(text, language.toCommandLanguage())
+                val result = container.deviceCommandRunner.run(parsed)
+                report(result.resultMessage)
+                runCatching {
+                    if (container.settingsRepository.settings.first().saveCommandHistory) {
+                        container.commandRepository.recordCommand(result)
+                    }
+                }
+            }
+        }
+        scope.launch { engine.start() }
+    }
+
+    private fun report(message: String) {
+        Handler(Looper.getMainLooper()).post {
+            if (!_serviceState.value.isRunning) return@post
+            runCatching {
+                getSystemService(NotificationManager::class.java)
+                    .notify(AppConfig.SERVICE_NOTIFICATION_ID, buildServiceNotification(this, message))
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private fun startForegroundSafely(): Boolean {
         return try {
             val notification = buildServiceNotification(this)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            // Background microphone access needs the "microphone" service type (Android 11+).
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && micGranted) {
+                startForeground(AppConfig.SERVICE_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
                     AppConfig.SERVICE_NOTIFICATION_ID,
                     notification,
@@ -120,6 +180,8 @@ class VoiceForegroundService : Service() {
             )
             (application as? MersanaApplication)?.container?.voiceController?.onServiceStopped()
         }
+        (application as? MersanaApplication)?.container?.wakeWordEngine?.stop()
+        scope.cancel()
         super.onDestroy()
     }
 
@@ -145,7 +207,7 @@ class VoiceForegroundService : Service() {
             }
         }
 
-        fun buildServiceNotification(context: Context): Notification {
+        fun buildServiceNotification(context: Context, message: String? = null): Notification {
             val openIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
@@ -169,7 +231,7 @@ class VoiceForegroundService : Service() {
             return NotificationCompat.Builder(context, AppConfig.NOTIFICATION_CHANNEL_ID)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle(context.getString(R.string.notification_service_title))
-                .setContentText(context.getString(R.string.notification_service_text))
+                .setContentText(message ?: context.getString(R.string.notification_service_text))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)

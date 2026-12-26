@@ -13,6 +13,15 @@
     <!-- Foreground service permissions for Stage 1 persistent notification & lifecycle -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
+
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:name="red.line.mersana.MersanaApplication"
@@ -42,10 +51,10 @@
             android:name="red.line.mersana.service.VoiceForegroundService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="microphone|specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Offline voice assistant service infrastructure and state notification; microphone recognition will be added in a future release." />
+                android:value="Offline voice assistant service infrastructure and state notification; offline wake-word listening." />
         </service>
 
         <!-- Stage 1 Accessibility Service skeleton (lifecycle & connection reporting only) -->
