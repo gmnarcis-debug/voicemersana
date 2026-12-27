@@ -1,196 +1,100 @@
 package red.line.mersana.ui.screens
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import android.Manifest
+import android.content.*
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.*
 import com.example.R
-import red.line.mersana.core.AppConfig
 import red.line.mersana.ui.components.MersanaSectionCard
-import red.line.mersana.ui.theme.LocalMersanaSemanticColors
+import red.line.mersana.core.AppConfig
 import red.line.mersana.ui.theme.MersanaStrings
 
+private fun Context.open(url: String, fallback: String? = null) {
+    try {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    } catch (e: ActivityNotFoundException) {
+        if (fallback != null) open(fallback)
+        else android.widget.Toast.makeText(this, "برنامه‌ای برای باز کردن پیدا نشد", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
 @Composable
-fun AboutScreen(
-    strings: MersanaStrings,
-    modifier: Modifier = Modifier
-) {
-    val semantic = LocalMersanaSemanticColors.current
-    val licenses = listOf(
-        "AndroidX Core / Lifecycle / Activity" to "Apache License 2.0",
-        "Jetpack Compose & Material 3" to "Apache License 2.0",
-        "AndroidX Room Persistence" to "Apache License 2.0",
-        "AndroidX DataStore Preferences" to "Apache License 2.0",
-        "AndroidX Navigation Compose" to "Apache License 2.0",
-        "Kotlin Coroutines" to "Apache License 2.0",
-        "Vazirmatn Font Family" to "SIL Open Font License 1.1",
-        "JetBrains Mono Font Family" to "SIL Open Font License 1.1"
-    )
+fun AboutScreen(strings: MersanaStrings, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    fun t(fa: String, en: String) = if (strings.isRtl) fa else en
+    var showLicenses by remember { mutableStateOf(false) }
+    val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 30.sp)
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag("about_screen"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Text(
-                text = strings.aboutTitle,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+    @Composable
+    fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tag: String, onClick: () -> Unit) {
+        FilledTonalButton(onClick, Modifier.fillMaxWidth().height(54.dp).testTag(tag), shape = RoundedCornerShape(16.dp)) {
+            Icon(icon, null); Spacer(Modifier.width(10.dp)); Text(label)
         }
+    }
 
-        // Identity Card
+    LazyColumn(modifier.fillMaxSize().testTag("about_screen"), contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            MersanaSectionCard {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.mersana_icon_fg_1798265975132),
-                        contentDescription = strings.appName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(58.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = AppConfig.APP_NAME_EN,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = AppConfig.APP_FULL_NAME,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "v${AppConfig.VERSION_NAME} • ${AppConfig.APPLICATION_ID}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = strings.aboutDescription,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(painterResource(R.drawable.mersana_icon_fg_1798265975132), null,
+                    Modifier.size(96.dp).clip(RoundedCornerShape(28.dp)), contentScale = ContentScale.Crop)
+                Spacer(Modifier.height(10.dp))
+                Text(strings.appName, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(t("نسخه ", "Version ") + AppConfig.VERSION_NAME, style = MaterialTheme.typography.labelMedium)
             }
         }
-
-        // Developer credit (ONLY place developer name appears per brand rule)
         item {
             MersanaSectionCard {
-                Text(
-                    text = strings.developerLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = strings.developerValue,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.testTag("developer_credit_text")
-                )
+                Text(t("مرسانا همراه فارسی‌زبان گوشی شماست. کافی است صدایش کنید تا برنامه‌ها را باز کند، چراغ‌قوه و صدا را تنظیم کند و کارهای روزمره را ساده‌تر کند. تشخیص گفتار روی خود گوشی انجام می‌شود و پس از دریافت مدل گفتار، به اینترنت نیازی ندارد؛ صدای شما پیش خودتان می‌ماند.",
+                    "Mersana is your voice assistant. Ask it to open apps, control the flashlight and volume, and simplify daily tasks. Speech is recognized on your phone; once the speech model is downloaded it works offline."), style = body)
             }
         }
-
-        // Offline guarantee
         item {
             MersanaSectionCard {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.VerifiedUser,
-                        contentDescription = strings.offlineGuaranteeTitle,
-                        tint = semantic.activeFg,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = strings.offlineGuaranteeTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = strings.offlineGuaranteeBody,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(t("توسعه‌دهنده", "Developer"), style = MaterialTheme.typography.labelMedium)
+                Text(t("تیم نرم‌افزاری ردلاین سافت البرز", AppConfig.DEVELOPER_EN), style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.testTag("developer_credit_text"))
+                Spacer(Modifier.height(10.dp))
+                Text(t("مدیریت", "Management"), style = MaterialTheme.typography.labelMedium)
+                Text(t("مهندس مهدی رضایی", "Eng. Mehdi Rezaei"), style = MaterialTheme.typography.titleMedium)
             }
         }
-
-        // Open-source licenses
         item {
-            MersanaSectionCard {
-                Text(
-                    text = strings.licensesTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                licenses.forEachIndexed { idx, (name, license) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = license,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (idx < licenses.lastIndex) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    }
-                }
+            Action(Icons.Rounded.Email, t("ارتباط با پشتیبانی", "Contact support"), "support_button") {
+                context.open("mailto:gmnarcis@gmail.com?subject=Mersana")
             }
+            Spacer(Modifier.height(8.dp))
+            Action(Icons.Rounded.Star, t("ثبت نظر در مایکت", "Rate on Myket"), "myket_review_button") {
+                context.open("myket://comment?id=${AppConfig.APPLICATION_ID}", "https://myket.ir/app/${AppConfig.APPLICATION_ID}")
+            }
+            Spacer(Modifier.height(8.dp))
+            Action(Icons.Rounded.Apps, t("دیگر برنامه‌های ما", "More of our apps"), "more_apps_button") {
+                context.open("https://myket.ir/developer/dev-36089")
+            }
+        }
+        item {
+            TextButton({ showLicenses = !showLicenses }) { Text(t("مجوزهای متن‌باز", "Open-source licenses")) }
+            if (showLicenses) Text("AndroidX, Jetpack Compose, Kotlin Coroutines, Vosk: Apache 2.0\nVazirmatn, JetBrains Mono: SIL OFL 1.1",
+                style = MaterialTheme.typography.bodySmall)
         }
     }
 }

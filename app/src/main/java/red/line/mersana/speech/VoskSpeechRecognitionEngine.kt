@@ -569,7 +569,7 @@ class VoskSpeechRecognitionEngine(
                             }
                             _recognitionState.value = SpeechRecognitionState.Listening(
                                 language = language,
-                                partialText = preview,
+                                partialText = displayText(preview, language),
                                 rmsLevel = rms
                             )
                             _diagnostics.update { prev ->
@@ -674,7 +674,7 @@ class VoskSpeechRecognitionEngine(
             accumulatedSegments.append(tailText)
         }
 
-        val fullText = accumulatedSegments.toString().trim()
+        val fullText = displayText(accumulatedSegments.toString().trim(), language)
         val elapsedMs = (System.currentTimeMillis() - sessionStartMillis).coerceAtLeast(0L)
         val result = SpeechResult(
             text = fullText,
@@ -695,6 +695,9 @@ class VoskSpeechRecognitionEngine(
         }
         MersanaResult.Success(result)
     }
+
+    private fun displayText(text: String, language: SpeechLanguage): String =
+        if (language == SpeechLanguage.FA) WakeWordMatcher.withCorrectName(text) else text
 
     override fun stop() {
         stopInternal(resetState = true)

@@ -102,6 +102,11 @@ fun HomeScreen(
     onNavigateSettings: () -> Unit,
     onNavigateAbout: () -> Unit,
     onSelectTheme: (ThemeMode) -> Unit,
+    recognitionState: red.line.mersana.speech.SpeechRecognitionState,
+    onStartRecording: () -> Unit,
+    onStopRecording: () -> Unit,
+    onRefreshPermissions: () -> Unit,
+    onOpenSpeech: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val semantic = LocalMersanaSemanticColors.current
@@ -151,11 +156,6 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onBackground,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(
-                            text = strings.stageBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
                 Row(
@@ -182,6 +182,11 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+
+        item {
+            RecorderCard(recognitionState, strings.isRtl, permissions.microphoneGranted,
+                onStartRecording, onStopRecording, onRefreshPermissions, onOpenSpeech)
         }
 
         // Hero Assistant Core Card (crisp white surface with subtle elevation in Minimal Light)
@@ -263,12 +268,6 @@ fun HomeScreen(
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = strings.statusEngineDeferredNote,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
                     )
 
                     // Primary action buttons

@@ -28,6 +28,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import red.line.mersana.ui.screens.SplashScreen
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -86,7 +92,19 @@ fun MersanaApp(viewModel: MersanaViewModel) {
         viewModel.refreshPermissions()
     }
 
+    var showSplash by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        if (showSplash) {
+            kotlinx.coroutines.delay(3_000)
+            showSplash = false
+        }
+    }
+
     MersanaTheme(themeMode = settings.themeMode) {
+        if (showSplash) {
+            SplashScreen()
+            return@MersanaTheme
+        }
         CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
             val navController = rememberNavController()
             val backStackEntry by navController.currentBackStackEntryAsState()
@@ -97,7 +115,7 @@ fun MersanaApp(viewModel: MersanaViewModel) {
                 NavDestinationItem(MersanaRoutes.ROUTE_HOME, strings.navHome, Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
                 NavDestinationItem(MersanaRoutes.ROUTE_SPEECH_LAB, speechLabel, Icons.Rounded.GraphicEq, Icons.Outlined.GraphicEq, "nav_speech_lab"),
                 NavDestinationItem(MersanaRoutes.ROUTE_PERMISSIONS, strings.navPermissions, Icons.Rounded.Shield, Icons.Outlined.Shield, "nav_permissions"),
-                NavDestinationItem(MersanaRoutes.ROUTE_HISTORY, strings.navHistory, Icons.Rounded.History, Icons.Outlined.History, "nav_history"),
+                NavDestinationItem(MersanaRoutes.ROUTE_ABOUT, strings.navAbout, Icons.Rounded.Info, Icons.Outlined.Info, "nav_about"),
                 NavDestinationItem(MersanaRoutes.ROUTE_SETTINGS, strings.navSettings, Icons.Rounded.Settings, Icons.Outlined.Settings, "nav_settings")
             )
 
@@ -185,7 +203,12 @@ fun MersanaApp(viewModel: MersanaViewModel) {
                                 onNavigateHistory = { navigateTo(MersanaRoutes.ROUTE_HISTORY) },
                                 onNavigateSettings = { navigateTo(MersanaRoutes.ROUTE_SETTINGS) },
                                 onNavigateAbout = { navigateTo(MersanaRoutes.ROUTE_ABOUT) },
-                                onSelectTheme = viewModel::setThemeMode
+                                onSelectTheme = viewModel::setThemeMode,
+                                recognitionState = speechRecognitionState,
+                                onStartRecording = viewModel::startSpeechTest,
+                                onStopRecording = viewModel::stopSpeechTest,
+                                onRefreshPermissions = viewModel::refreshPermissions,
+                                onOpenSpeech = { navigateTo(MersanaRoutes.ROUTE_SPEECH_LAB) }
                             )
                         }
                         composable(MersanaRoutes.ROUTE_SPEECH_LAB) {

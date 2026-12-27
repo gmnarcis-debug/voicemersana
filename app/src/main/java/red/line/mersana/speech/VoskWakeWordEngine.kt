@@ -9,24 +9,60 @@ import red.line.mersana.core.MersanaResult
 
 /** Finds "مرسانا" in a transcript and returns the words spoken after it (null = not heard). */
 object WakeWordMatcher {
+    /** What the small Persian model actually writes for the name (it does not know the word). */
+    private val heardAs = setOf("مرسلا", "مرسینه", "مرسیحالا", "مرغسال")
+
     fun commandAfterWakeWord(text: String): String? {
-        val tokens = text.replace('\u200C', ' ').replace('ي', 'ی').replace('ك', 'ک')
-            .lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
-        var best: Pair<Int, Int>? = null // distance to end index
-        for (i in tokens.indices) {
-            for (len in 1..2) {
-                if (i + len > tokens.size) continue
-                val word = tokens.subList(i, i + len).joinToString("")
-                val persian = word.startsWith("م")
-                if (!persian && !word.startsWith("m")) continue
-                val d = distance(word, if (persian) AppConfig.WAKE_WORD_FA else "mersana")
-                // The small model may not know the name, so near matches are accepted.
-                val ok = d <= 1 || (d == 2 && (word.startsWith("مرس") || word.startsWith("mer")))
-                if (ok && (best == null || d < best.first)) best = d to (i + len)
-            }
-            if (best != null) break
+        val tokens = tokenize(text)
+        var i = 0
+        while (i < tokens.size && wakeLength(tokens, i) == 0) i++
+        if (i == tokens.size) return null
+        // Calling the name several times in a row is one call, not a command.
+        while (i < tokens.size) {
+            val len = wakeLength(tokens, i)
+            if (len == 0) break
+            i += len
         }
-        return best?.let { tokens.drop(it.second).joinToString(" ") }
+        return tokens.drop(i).joinToString(" ")
+    }
+
+    /** Rewrites every recognized form of the name as "مرسانا", leaving other words as they are. */
+    fun withCorrectName(text: String): String {
+        val original = text.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val tokens = original.map { tokenize(it).joinToString("") }
+        val out = mutableListOf<String>()
+        var i = 0
+        while (i < original.size) {
+            val len = wakeLength(tokens, i)
+            out += if (len == 0) original[i] else AppConfig.WAKE_WORD_FA
+            i += maxOf(len, 1)
+        }
+        return out.joinToString(" ")
+    }
+
+    private fun tokenize(text: String): List<String> =
+        text.replace('\u200C', ' ').replace('ي', 'ی').replace('ك', 'ک')
+            .lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+
+    /** Number of tokens (1 or 2) starting at [start] that form the name; 0 if none. */
+    private fun wakeLength(tokens: List<String>, start: Int): Int {
+        var bestDistance = Int.MAX_VALUE
+        var bestLength = 0
+        for (len in 1..2) {
+            if (start + len > tokens.size) continue
+            val word = tokens.subList(start, start + len).joinToString("")
+            val persian = word.startsWith("م")
+            if (!persian && !word.startsWith("m")) continue
+            val d = if (word in heardAs) 0
+            else distance(word, if (persian) AppConfig.WAKE_WORD_FA else "mersana")
+            // Near matches are accepted as well.
+            val ok = d <= 1 || (d == 2 && (word.startsWith("مرس") || word.startsWith("mer")))
+            if (ok && d < bestDistance) {
+                bestDistance = d
+                bestLength = len
+            }
+        }
+        return bestLength
     }
 
     private fun distance(a: String, b: String): Int {
