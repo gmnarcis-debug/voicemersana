@@ -230,8 +230,10 @@ class MersanaViewModel(
     /** True while recording should restart by itself after each command. */
     private var keepListening = false
 
-    fun startSpeechTest() {
-        keepListening = true
+    fun startSpeechTest() = startSpeechTest(once = false)
+
+    fun startSpeechTest(once: Boolean) {
+        keepListening = !once
         _modelImportMessage.value = null
         viewModelScope.launch {
             // Only one recorder can use the mic: pause the assistant until the test ends.
@@ -250,8 +252,16 @@ class MersanaViewModel(
                     .collectLatest { heard ->
                         val said = WakeWordMatcher.commandAfterWakeWord(heard) ?: heard
                         val language = container.sttEngine.activeLanguage.value.toCommandLanguage()
-                        if (container.commandParser.parse(said, language).actionType != red.line.mersana.commands.ActionType.UNKNOWN) {
-                            kotlinx.coroutines.delay(1_500)
+                        val action = container.commandParser.parse(said, language).actionType
+                        if (action != red.line.mersana.commands.ActionType.UNKNOWN) {
+                            // Messages and calls need a little longer: more words may follow.
+                            val needsMore = action == red.line.mersana.commands.ActionType.SEND_MESSAGE ||
+                                action == red.line.mersana.commands.ActionType.CALL_CONTACT
+                            // Give the speaker time to say the message text after the name.
+                            val wait = if (action == red.line.mersana.commands.ActionType.SEND_MESSAGE) {
+                                if (red.line.mersana.actions.MessageText.hasBody(said)) 2_000L else 5_000L
+                            } else if (needsMore) 1_200L else 500L
+                            kotlinx.coroutines.delay(wait)
                             finishSpeech()
                         }
                     }

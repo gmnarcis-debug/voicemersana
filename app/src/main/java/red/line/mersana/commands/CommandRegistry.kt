@@ -12,6 +12,8 @@ class CommandRegistry {
     }
 
     private fun registerDefaultDefinitions() {
+        register(CommandDefinition(ActionType.SYSTEM_TOGGLE, titleFa = "اینترنت، وای‌فای، بلوتوث و مکان",
+            titleEn = "Connectivity Settings", requiresConfirmation = false))
         register(
             CommandDefinition(
                 actionType = ActionType.OPEN_APP,

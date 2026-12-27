@@ -143,6 +143,7 @@ class VoskWakeWordEngine(
             backend.loadModel(path, Pcm16MonoResampler.TARGET_SAMPLE_RATE_HZ.toFloat())
             val buffer = ByteArray(AndroidAudioRecorder.DEFAULT_CHUNK_BYTES)
             var awaitUntil = 0L
+            var pendingMessage = ""
             val segment = java.io.ByteArrayOutputStream()
             var micProblemReported = false
             while (currentCoroutineContext().isActive) {
@@ -195,9 +196,24 @@ class VoskWakeWordEngine(
                     System.currentTimeMillis() < awaitUntil -> text
                     else -> null
                 }
+                if (command != null && pendingMessage.isEmpty() &&
+                    listOf("پیام بده", "پیام بفرست").any { command.contains(it) } &&
+                    !red.line.mersana.actions.MessageText.hasBody(command)
+                ) {
+                    // Recipient heard but no text yet: take the next sentence as the message.
+                    pendingMessage = command
+                    awaitUntil = System.currentTimeMillis() + COMMAND_WINDOW_MS
+                    onProblem("متن پیام را بگویید.")
+                    continue
+                }
                 if (command != null) {
+                    val waitingMessage = pendingMessage.takeIf { System.currentTimeMillis() < awaitUntil }.orEmpty()
+                    pendingMessage = ""
                     awaitUntil = 0L
-                    val best = if (lang == SpeechLanguage.FA) {
+                    // A command already understood runs at once; only the others are decoded a second time.
+                    val clear = listOf("چراغ", "وای فای", "بلوتوث", "اینترنت", "صدا", "آهنگ", "زنگ", "تماس", "پیام")
+                        .any { command.contains(it) }
+                    val best = if (lang == SpeechLanguage.FA && !clear) {
                         val constrained = runCatching {
                             backend.decodeWithGrammar(
                                 audio, Pcm16MonoResampler.TARGET_SAMPLE_RATE_HZ.toFloat(), CommandGrammar.json
@@ -205,7 +221,7 @@ class VoskWakeWordEngine(
                         }.getOrDefault("")
                         CommandGrammar.choose(constrained, command)
                     } else command
-                    onCommand(best, lang)
+                    onCommand(if (waitingMessage.isEmpty()) best else "$waitingMessage $command", lang)
                     _state.value = WakeWordState.Armed
                 }
             }

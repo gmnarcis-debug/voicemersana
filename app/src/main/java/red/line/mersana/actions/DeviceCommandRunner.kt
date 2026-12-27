@@ -4,6 +4,9 @@ import android.Manifest
 import android.app.ActivityManager
 import android.content.ContentUris
 import android.content.pm.PackageManager
+import android.bluetooth.BluetoothAdapter
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.provider.ContactsContract
 import android.content.Context
 import android.content.Intent
@@ -39,6 +42,7 @@ class DeviceCommandRunner(
         fun has(vararg keys: String) = keys.any { text.contains(it) }
         return runCatching {
             when (command.actionType) {
+                ActionType.SYSTEM_TOGGLE -> systemToggle(command, !has("خاموش", "غیرفعال", "غیر فعال", "قطع", " off"), ::has)
                 ActionType.TOGGLE_FLASHLIGHT -> flashlight(command, !has("خاموش", " off"))
                 ActionType.MEDIA_CONTROL -> media(command, words, ::has)
                 ActionType.ADJUST_BRIGHTNESS -> brightness(command, words.none { it.startsWith("کم") } && !has("down", "lower"))
@@ -120,15 +124,69 @@ class DeviceCommandRunner(
         )
     }
 
-    /** "به علی پیام بده سلام": name before the verb, text after it. The user presses send. */
+    /** Opens the contact's SMS page with the text filled in. The user presses send. */
     private fun message(command: CommandModel, text: String): CommandModel {
-        val verb = Regex("(^| )(بده|بفرست|بنویس)( |$)").find(text)
-        val head = if (verb != null) text.substring(0, verb.range.first) else text
-        val body = if (verb != null) text.substring(verb.range.last + 1).trim() else ""
-        val number = digits(head).ifEmpty { contact(nameIn(head))?.second.orEmpty() }
+        val parts = MessageText.split(text)
+        var body = parts.rest
+        var name = parts.recipient?.let { nameIn(it) }.orEmpty()
+        var number = digits(parts.recipient.orEmpty())
+        if (parts.recipient == null) {
+            // The longest leading words that match a contact are the name; the rest is the message.
+            val words = parts.rest.split(" ")
+            val length = (minOf(3, words.size) downTo 1)
+                .firstOrNull { contact(words.take(it).joinToString(" ")) != null } ?: 1
+            name = words.take(length).joinToString(" ")
+            body = MessageText.clean(words.drop(length).joinToString(" "))
+        }
+        if (number.isEmpty()) number = contact(name)?.second.orEmpty()
+        parts.app?.let { return appMessage(command, it, name, number, body) }
         val intent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null))
         if (body.isNotEmpty()) intent.putExtra("sms_body", body)
-        return launch(command, intent, "پیامک آماده است؛ دکمهٔ ارسال را بزنید.")
+        return launch(
+            command, intent,
+            if (number.isEmpty()) "مخاطب «$name» را دقیق پیدا نکردم؛ گیرنده را انتخاب کنید."
+            else "پیامک آماده است؛ دکمهٔ ارسال را بزنید."
+        )
+    }
+
+    /**
+     * WhatsApp and Telegram can open a contact's chat by phone number. The others have no such link,
+     * so the text is handed to the app and the user picks the chat there.
+     */
+    private fun appMessage(command: CommandModel, app: String, name: String, number: String, body: String): CommandModel {
+        val (packages, labels) = when (app) {
+            "تلگرام" -> listOf("org.telegram.messenger", "org.telegram.messenger.web") to listOf("telegram", "تلگرام")
+            "واتساپ", "واتس اپ" -> listOf("com.whatsapp", "com.whatsapp.w4b") to listOf("whatsapp", "واتساپ")
+            "ایتا" -> listOf("ir.eitaa.messenger") to listOf("eitaa", "ایتا")
+            "بله" -> listOf("ir.nasim") to listOf("bale", "بله")
+            "روبیکا" -> listOf("app.rbmain.a", "ir.resaneh1.iptv") to listOf("rubika", "روبیکا")
+            else -> listOf("com.instagram.android") to listOf("instagram", "اینستاگرام")
+        }
+        val pm = context.packageManager
+        val installed = packages.firstOrNull { pm.getLaunchIntentForPackage(it) != null }
+            ?: pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                .firstOrNull { normal(it.loadLabel(pm).toString()) in labels }?.activityInfo?.packageName
+            ?: return command.done(false, "برنامهٔ $app نصب نیست یا پیدا نشد.")
+        val digits = digits(number)
+        val international = when {
+            digits.startsWith("00") -> digits.drop(2)
+            digits.startsWith("0") -> "98" + digits.drop(1)
+            digits.length == 10 && digits.startsWith("9") -> "98$digits"
+            else -> digits
+        }
+        val link = when {
+            international.isEmpty() -> null
+            labels[0] == "whatsapp" -> "https://wa.me/$international?text=${Uri.encode(body)}"
+            labels[0] == "telegram" -> "tg://resolve?phone=$international&text=${Uri.encode(body)}"
+            else -> null
+        }
+        if (link != null) {
+            return launch(command, Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(installed),
+                "گفتگوی $name در $app باز شد؛ متن را بررسی و ارسال کنید.")
+        }
+        val intent = if (body.isEmpty()) pm.getLaunchIntentForPackage(installed)!!
+        else Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, body).setPackage(installed)
+        return launch(command, intent, "$app باز شد؛ «$name» را انتخاب و ارسال کنید.")
     }
 
     private fun findFile(command: CommandModel, words: List<String>): CommandModel {
@@ -153,6 +211,34 @@ class DeviceCommandRunner(
             }
         }
         return command.done(false, "فایلی با نام «$name» پیدا نشد.")
+    }
+
+    /** Older Android lets an app switch Wi-Fi and Bluetooth itself; otherwise the user taps the switch. */
+    @Suppress("DEPRECATION", "MissingPermission")
+    private fun systemToggle(command: CommandModel, on: Boolean, has: (Array<out String>) -> Boolean): CommandModel {
+        fun any(vararg keys: String) = has(keys)
+        val state = if (on) "روشن" else "خاموش"
+        val wifi = any("وای فای", "وایفای", "wifi", "wi-fi")
+        val bluetooth = any("بلوتوث", "bluetooth")
+        if (wifi && Build.VERSION.SDK_INT < 29 &&
+            context.applicationContext.getSystemService(WifiManager::class.java).setWifiEnabled(on)
+        ) return command.done(true, "وای‌فای $state شد.")
+        if (bluetooth && Build.VERSION.SDK_INT < 31) {
+            val adapter = BluetoothAdapter.getDefaultAdapter()
+            if (adapter != null && (if (on) adapter.enable() else adapter.disable())) {
+                return command.done(true, "بلوتوث $state شد.")
+            }
+        }
+        val screen = when {
+            wifi -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS
+            bluetooth -> Settings.ACTION_BLUETOOTH_SETTINGS
+            any("مکان", "لوکیشن", "جی پی اس", "location") -> Settings.ACTION_LOCATION_SOURCE_SETTINGS
+            any("پرواز") -> Settings.ACTION_AIRPLANE_MODE_SETTINGS
+            any("هات اسپات", "نقطه اتصال") -> Settings.ACTION_WIRELESS_SETTINGS
+            Build.VERSION.SDK_INT >= 29 -> Settings.Panel.ACTION_INTERNET_CONNECTIVITY
+            else -> Settings.ACTION_DATA_ROAMING_SETTINGS
+        }
+        return launch(command, Intent(screen), "صفحه تنظیمات باز شد؛ کلید را خودتان $state کنید.")
     }
 
     private fun flashlight(command: CommandModel, on: Boolean): CommandModel {

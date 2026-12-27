@@ -63,9 +63,13 @@ class RuleBasedCommandParser(
         val lower = normalized.lowercase()
         // "open the messages app" must open it, not start a message.
         val wantsOpen = listOf("باز کن", "بازکن", "باز بکن", "open ").any { lower.contains(it) }
+        val system = listOf("وای فای", "وایفای", "بلوتوث", "اینترنت", "دیتا", "مکان", "لوکیشن", "جی پی اس",
+            "حالت پرواز", "هات اسپات", "نقطه اتصال", "wifi", "wi-fi", "bluetooth", "internet", "location")
+        val switching = listOf("روشن", "خاموش", "فعال", "وصل", "قطع", "تنظیمات", "turn on", "turn off")
         return when {
             listOf("پیام بده", "پیام بفرست", "اس ام اس").any { lower.contains(it) } -> ActionType.SEND_MESSAGE
             listOf("زنگ بزن", "تماس بگیر").any { lower.contains(it) } -> ActionType.CALL_CONTACT
+            system.any { lower.contains(it) } && switching.any { lower.contains(it) } -> ActionType.SYSTEM_TOGGLE
             wantsOpen && listOf("چراغ", "فلش", "flashlight", "فایل", "file").none { lower.contains(it) } -> ActionType.OPEN_APP
             lower.contains("چراغ") || lower.contains("فلش") || lower.contains("flashlight") -> ActionType.TOGGLE_FLASHLIGHT
             lower.contains("روشنایی") || lower.contains("نور ") || lower.contains("brightness") -> ActionType.ADJUST_BRIGHTNESS
