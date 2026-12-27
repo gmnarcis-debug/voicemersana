@@ -108,6 +108,7 @@ fun HomeScreen(
     onRefreshPermissions: () -> Unit,
     onOpenSpeech: () -> Unit,
     onOpenGuide: () -> Unit,
+    onOpenRoutines: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val semantic = LocalMersanaSemanticColors.current
@@ -193,6 +194,12 @@ fun HomeScreen(
         item {
             androidx.compose.material3.FilledTonalButton(onOpenGuide, Modifier.fillMaxWidth().height(52.dp).testTag("guide_button")) {
                 Text(if (strings.isRtl) "راهنمای استفاده از برنامه" else "How to use")
+            }
+        }
+
+        item {
+            OutlinedButton(onOpenRoutines, Modifier.fillMaxWidth().height(52.dp)) {
+                Text(if (strings.isRtl) "فرمان‌های شخصی" else "Personal commands")
             }
         }
 

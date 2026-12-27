@@ -12,6 +12,8 @@ class CommandRegistry {
     }
 
     private fun registerDefaultDefinitions() {
+        register(CommandDefinition(ActionType.REPLY, titleFa = "پاسخ و لغو", titleEn = "Reply", requiresConfirmation = false))
+        register(CommandDefinition(ActionType.EXTRA, titleFa = "امکانات روزمره", titleEn = "Daily Tools", requiresConfirmation = false))
         register(CommandDefinition(ActionType.SYSTEM_TOGGLE, titleFa = "اینترنت، وای‌فای، بلوتوث و مکان",
             titleEn = "Connectivity Settings", requiresConfirmation = false))
         register(

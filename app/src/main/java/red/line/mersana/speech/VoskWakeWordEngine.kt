@@ -196,6 +196,7 @@ class VoskWakeWordEngine(
                     System.currentTimeMillis() < awaitUntil -> text
                     else -> null
                 }
+                if (command?.trim() == "لغو") pendingMessage = ""
                 if (command != null && pendingMessage.isEmpty() &&
                     listOf("پیام بده", "پیام بفرست").any { command.contains(it) } &&
                     !red.line.mersana.actions.MessageText.hasBody(command)

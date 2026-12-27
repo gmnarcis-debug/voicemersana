@@ -260,7 +260,7 @@ class MersanaViewModel(
                             // Give the speaker time to say the message text after the name.
                             val wait = if (action == red.line.mersana.commands.ActionType.SEND_MESSAGE) {
                                 if (red.line.mersana.actions.MessageText.hasBody(said)) 2_000L else 5_000L
-                            } else if (needsMore) 1_200L else 500L
+                            } else if (action == red.line.mersana.commands.ActionType.EXTRA) 1_800L else if (needsMore) 1_200L else 500L
                             kotlinx.coroutines.delay(wait)
                             finishSpeech()
                         }
@@ -307,6 +307,11 @@ class MersanaViewModel(
                             parsed, settings.value.requireConfirmationForSensitive
                         )
                         _parsedSpeechCommand.value = done
+                        if (done.actionType == red.line.mersana.commands.ActionType.EXTRA) {
+                            // Stop listening so the spoken answer is not heard as a new command.
+                            keepListening = false
+                            container.ttsEngine.speak(done.resultMessage, done.language)
+                        }
                         _modelImportMessage.value = DryRunFeedback(
                             title = "مرسانا",
                             message = done.resultMessage,

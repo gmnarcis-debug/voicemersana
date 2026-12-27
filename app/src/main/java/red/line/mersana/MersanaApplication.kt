@@ -15,6 +15,7 @@ class MersanaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        red.line.mersana.actions.Routines.load(this)
         VoiceForegroundService.ensureNotificationChannel(this)
         // Load the speech model ahead of time so the first command does not wait for it.
         if (container.speechModelManager.getModelInfo(SpeechLanguage.FA).isValid) {

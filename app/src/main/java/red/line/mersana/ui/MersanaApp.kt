@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.Icons
@@ -110,8 +112,8 @@ fun MersanaApp(viewModel: MersanaViewModel) {
             return@MersanaTheme
         }
         if (showWizard) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                red.line.mersana.ui.screens.PermissionWizard(onDone = {
+            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+                red.line.mersana.ui.screens.PermissionWizard(rtl = strings.isRtl, onDone = {
                     prefs.edit().putBoolean("done", true).apply()
                     showWizard = false
                     viewModel.refreshPermissions()
@@ -146,6 +148,17 @@ fun MersanaApp(viewModel: MersanaViewModel) {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = MaterialTheme.colorScheme.background,
+                topBar = {
+                    // One shared header gives the inner screens a consistent look.
+                    val title = navItems.firstOrNull { it.route == currentRoute }?.label
+                    if (title != null && currentRoute != MersanaRoutes.ROUTE_HOME && currentRoute != MersanaRoutes.ROUTE_ABOUT) {
+                        androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.primary,
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)) {
+                            Text(title, Modifier.fillMaxWidth().statusBarsPadding().padding(20.dp),
+                                style = MaterialTheme.typography.headlineSmall)
+                        }
+                    }
+                },
                 bottomBar = {
                     Column {
                         HorizontalDivider(
@@ -223,7 +236,8 @@ fun MersanaApp(viewModel: MersanaViewModel) {
                                 onStopRecording = viewModel::stopSpeechTest,
                                 onRefreshPermissions = viewModel::refreshPermissions,
                                 onOpenSpeech = { navigateTo(MersanaRoutes.ROUTE_SPEECH_LAB) },
-                                onOpenGuide = { navigateTo(MersanaRoutes.ROUTE_GUIDE) }
+                                onOpenGuide = { navigateTo(MersanaRoutes.ROUTE_GUIDE) },
+                                onOpenRoutines = { navigateTo(MersanaRoutes.ROUTE_ROUTINES) }
                             )
                         }
                         composable(MersanaRoutes.ROUTE_SPEECH_LAB) {
@@ -286,7 +300,10 @@ fun MersanaApp(viewModel: MersanaViewModel) {
                             )
                         }
                         composable(MersanaRoutes.ROUTE_GUIDE) {
-                            red.line.mersana.ui.screens.GuideScreen(onPermissions = { showWizard = true })
+                            red.line.mersana.ui.screens.GuideScreen(strings.isRtl, onPermissions = { showWizard = true })
+                        }
+                        composable(MersanaRoutes.ROUTE_ROUTINES) {
+                            red.line.mersana.ui.screens.RoutinesScreen(strings.isRtl)
                         }
                         composable(MersanaRoutes.ROUTE_ABOUT) {
                             AboutScreen(strings = strings)

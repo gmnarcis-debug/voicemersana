@@ -22,7 +22,7 @@ object CommandGrammar {
         val words = constrained.split(" ").filter { it.isNotBlank() }.dropWhile { it == "[unk]" }
         val filler = setOf("رو", "باز", "کن")
         // Names and message text are outside the grammar, so keep the free transcript for these.
-        if (listOf("زنگ", "تماس", "پیام", "فایل").any { free.contains(it) }) return free
+        if (listOf("زنگ", "تماس", "پیام", "فایل", "تایمر", "هشدار", "آلارم", "یاد", "مسیر", "ببر").any { free.contains(it) }) return free
         val complete = words.isNotEmpty() && "[unk]" !in words && !words.all { it in filler }
         return if (complete) words.joinToString(" ") else free
     }

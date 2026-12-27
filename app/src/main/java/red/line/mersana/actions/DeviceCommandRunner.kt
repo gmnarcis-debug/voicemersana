@@ -20,6 +20,8 @@ import android.view.KeyEvent
 import red.line.mersana.accessibility.MersanaAccessibilityService
 import red.line.mersana.commands.ActionType
 import red.line.mersana.commands.CommandModel
+import red.line.mersana.commands.CommandRegistry
+import red.line.mersana.commands.RuleBasedCommandParser
 import red.line.mersana.commands.CommandValidator
 import red.line.mersana.commands.ExecutionStatus
 import red.line.mersana.commands.ValidationResult
@@ -43,6 +45,19 @@ class DeviceCommandRunner(
         return runCatching {
             when (command.actionType) {
                 ActionType.SYSTEM_TOGGLE -> systemToggle(command, !has("خاموش", "غیرفعال", "غیر فعال", "قطع", " off"), ::has)
+                ActionType.EXTRA -> {
+                    val (ok, message) = ExtraActions.run(context, text) { launch(command, it, "").executionStatus == ExecutionStatus.SUCCESS }
+                    command.done(ok, message)
+                }
+                ActionType.REPLY -> command.done(true, Pending.answer(text))
+                ActionType.CUSTOM_WORKFLOW -> {
+                    val parser = RuleBasedCommandParser(CommandRegistry())
+                    val steps = Routines.all.entries.first { text.contains(it.key) }.value.split("،", ",")
+                    val results = steps.map { parser.parse(it.trim(), command.language) }
+                        .filter { it.actionType != ActionType.CUSTOM_WORKFLOW }
+                        .map { run(it, requireConfirmation).resultMessage }
+                    command.done(true, results.joinToString("\n"))
+                }
                 ActionType.TOGGLE_FLASHLIGHT -> flashlight(command, !has("خاموش", " off"))
                 ActionType.MEDIA_CONTROL -> media(command, words, ::has)
                 ActionType.ADJUST_BRIGHTNESS -> brightness(command, words.none { it.startsWith("کم") } && !has("down", "lower"))
@@ -74,6 +89,14 @@ class DeviceCommandRunner(
     private fun normal(s: String) =
         s.replace('\u200C', ' ').replace('ي', 'ی').replace('ك', 'ک').trim().lowercase()
 
+    private var matches: List<Pair<String, String>> = emptyList()
+
+    private fun ask(command: CommandModel, question: String, choices: List<Pair<String, () -> String>>): CommandModel {
+        Pending.ask(question, choices)
+        launch(command, Intent(context, PromptActivity::class.java), "")
+        return command.done(true, question + " " + choices.joinToString("، ") { it.first })
+    }
+
     /** Returns (display name, number), or null when no single contact matches. */
     private fun contact(name: String): Pair<String, String>? {
         if (name.isBlank() || !allowed(Manifest.permission.READ_CONTACTS)) return null
@@ -88,7 +111,8 @@ class DeviceCommandRunner(
         }
         val exact = all.filter { normal(it.first) == name }
         val close = exact.ifEmpty { all.filter { " ${normal(it.first)} ".contains(" $name ") } }
-        return close.distinctBy { it.first }.singleOrNull()
+        matches = close.distinctBy { it.first }.take(5)
+        return matches.singleOrNull()
     }
 
     private fun nameIn(part: String): String {
@@ -108,12 +132,20 @@ class DeviceCommandRunner(
         if (number.isEmpty()) {
             val name = nameIn(text)
             val found = contact(name)
+            if (found == null && matches.size > 1) {
+                return ask(command, "کدام $name؟", matches.map { (who, phone) ->
+                    who to { call(command, "زنگ بزن $phone", requireConfirmation).resultMessage }
+                })
+            }
             if (found != null) {
                 label = found.first
                 number = found.second
             } else if (name.isNotEmpty()) {
                 return launch(command, Intent(Intent.ACTION_DIAL), "مخاطب «$name» را دقیق پیدا نکردم.")
             }
+        }
+        if (requireConfirmation && number.isNotEmpty() && allowed(Manifest.permission.CALL_PHONE)) {
+            return ask(command, "با $label تماس بگیرم؟", listOf("بله" to { call(command, "زنگ بزن $number", false).resultMessage }))
         }
         val direct = !requireConfirmation && number.isNotEmpty() && allowed(Manifest.permission.CALL_PHONE)
         val action = if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL
@@ -139,6 +171,16 @@ class DeviceCommandRunner(
             body = MessageText.clean(words.drop(length).joinToString(" "))
         }
         if (number.isEmpty()) number = contact(name)?.second.orEmpty()
+        if (number.isEmpty() && contact(name) == null && matches.size > 1) {
+            return ask(command, "کدام $name؟", matches.map { (who, phone) ->
+                who to {
+                    val app = parts.app
+                    if (app != null) appMessage(command, app, who, phone, body).resultMessage
+                    else launch(command, Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", phone, null)).putExtra("sms_body", body),
+                        "پیامک آماده است.").resultMessage
+                }
+            })
+        }
         parts.app?.let { return appMessage(command, it, name, number, body) }
         val intent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null))
         if (body.isNotEmpty()) intent.putExtra("sms_body", body)

@@ -34,6 +34,8 @@ enum class ActionType(
     CUSTOM_WORKFLOW("custom_workflow", sensitiveByDefault = true),
     SYSTEM_POWER_OPTION("system_power_option", sensitiveByDefault = true, requiresRootOptionally = true),
     SYSTEM_TOGGLE("system_toggle", sensitiveByDefault = false),
+    EXTRA("extra", sensitiveByDefault = false),
+    REPLY("reply", sensitiveByDefault = false),
     UNKNOWN("unknown", sensitiveByDefault = true)
 }
 

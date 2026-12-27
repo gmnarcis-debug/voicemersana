@@ -67,6 +67,9 @@ class RuleBasedCommandParser(
             "حالت پرواز", "هات اسپات", "نقطه اتصال", "wifi", "wi-fi", "bluetooth", "internet", "location")
         val switching = listOf("روشن", "خاموش", "فعال", "وصل", "قطع", "تنظیمات", "turn on", "turn off")
         return when {
+            red.line.mersana.actions.Pending.isReply(lower) && !lower.contains("پیام بده") -> ActionType.REPLY
+            red.line.mersana.actions.Routines.all.keys.any { lower.contains(it) } && !lower.contains("پیام") -> ActionType.CUSTOM_WORKFLOW
+            red.line.mersana.actions.ExtraActions.matches(lower) -> ActionType.EXTRA
             listOf("پیام بده", "پیام بفرست", "اس ام اس").any { lower.contains(it) } -> ActionType.SEND_MESSAGE
             listOf("زنگ بزن", "تماس بگیر").any { lower.contains(it) } -> ActionType.CALL_CONTACT
             system.any { lower.contains(it) } && switching.any { lower.contains(it) } -> ActionType.SYSTEM_TOGGLE
