@@ -20,6 +20,7 @@ import red.line.mersana.commands.CommandModel
 import red.line.mersana.commands.CommandValidator
 import red.line.mersana.commands.ExecutionStatus
 import red.line.mersana.commands.ValidationResult
+import red.line.mersana.speech.WakeWordMatcher
 
 /**
  * Runs allow-listed voice commands. Calls and messages only open the dialer / SMS app,
@@ -91,7 +92,10 @@ class DeviceCommandRunner(
             "به", "با", "برای", "زنگ", "بزن", "تماس", "بگیر", "پیام", "پیامک", "اس", "ام", "رو", "را",
             "یه", "یک", "لطفا", "call", "send", "message", "sms", "to", "a"
         )
-        return part.split(" ").filterNot { it in noise }.joinToString(" ").trim()
+        // The name follows "به"/"با"; anything before it (such as a misheard wake word) is not part of it.
+        val words = WakeWordMatcher.withCorrectName(part).split(" ")
+        val start = words.indexOfLast { it == "به" || it == "با" } + 1
+        return words.drop(start).filterNot { it in noise || it == "مرسانا" }.joinToString(" ").trim()
     }
 
     private fun call(command: CommandModel, text: String, requireConfirmation: Boolean): CommandModel {

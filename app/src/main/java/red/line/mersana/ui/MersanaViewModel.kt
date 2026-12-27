@@ -1,5 +1,8 @@
 package red.line.mersana.ui
 
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
@@ -235,10 +238,25 @@ class MersanaViewModel(
             ) {
                 startService()
             }
+            // Run the command as soon as the speaker pauses, without waiting for the stop button.
+            val autoStop = launch {
+                container.sttEngine.recognitionState
+                    .map { (it as? red.line.mersana.speech.SpeechRecognitionState.Listening)?.partialText.orEmpty() }
+                    .distinctUntilChanged()
+                    .collectLatest { heard ->
+                        val said = WakeWordMatcher.commandAfterWakeWord(heard) ?: heard
+                        val language = container.sttEngine.activeLanguage.value.toCommandLanguage()
+                        if (container.commandParser.parse(said, language).actionType != red.line.mersana.commands.ActionType.UNKNOWN) {
+                            kotlinx.coroutines.delay(1_500)
+                            stopSpeechTest()
+                        }
+                    }
+            }
             try {
                 container.sttEngine.startListening()
                 container.sttEngine.state.first { it != SttEngineState.Listening }
             } finally {
+                autoStop.cancel()
                 // Also runs if the screen is closed mid-recording.
                 withContext(NonCancellable) {
                     container.wakeWordEngine.resume(VoiceForegroundService.serviceState.value.isRunning)
