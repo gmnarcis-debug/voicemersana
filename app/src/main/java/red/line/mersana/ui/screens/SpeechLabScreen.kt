@@ -89,6 +89,7 @@ fun SpeechLabScreen(
     modelMessage: DryRunFeedback?,
     isImportingModel: Boolean,
     onSelectLanguage: (SpeechLanguage) -> Unit,
+    onSelectFaModel: (Boolean) -> Unit = {},
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
     onClearResult: () -> Unit,
@@ -214,6 +215,36 @@ fun SpeechLabScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
+            }
+        }
+
+        item {
+            val busy = downloadStates[SpeechLanguage.FA].let {
+                it is ModelDownloadState.Queued || it is ModelDownloadState.Downloading ||
+                    it is ModelDownloadState.Paused || it is ModelDownloadState.Verifying ||
+                    it is ModelDownloadState.Installing || it is ModelDownloadState.CheckingStorage
+            }
+            var full by remember { mutableStateOf(red.line.mersana.speech.FaModelChoice.full) }
+            MersanaSectionCard {
+                Text(if (isRtl) "انتخاب مدل فارسی" else "Persian model", style = MaterialTheme.typography.titleMedium)
+                listOf(false, true).forEach { option ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.RadioButton(
+                            selected = full == option,
+                            enabled = !busy && !isListening && !isLoadingModel && !isProcessing,
+                            onClick = { full = option; onSelectFaModel(option) }
+                        )
+                        Text(
+                            if (option) (if (isRtl) "کامل، دقیق‌تر (دانلود حدود ۱٫۶ گیگ)" else "Full, more accurate (1.6 GB)")
+                            else (if (isRtl) "سبک (حدود ۶۰ مگ)" else "Small (about 60 MB)")
+                        )
+                    }
+                }
+                Text(
+                    if (isRtl) "مدل کامل حدود ۵ گیگ فضای آزاد و ترجیحاً ۸ گیگ رم لازم دارد و ممکن است روی بعضی گوشی‌ها اجرا نشود."
+                    else "The full model needs about 5 GB free space, preferably 8 GB RAM, and may not run on some phones.",
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
         }
 

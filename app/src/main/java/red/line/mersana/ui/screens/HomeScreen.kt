@@ -116,17 +116,6 @@ fun HomeScreen(
     var showThemeSheet by remember { mutableStateOf(false) }
     var commandInput by remember { mutableStateOf("") }
 
-    val pulseTransition = rememberInfiniteTransition(label = "core_pulse")
-    val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 0.78f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_alpha"
-    )
-
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
@@ -139,6 +128,7 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (strings.isRtl) AssistantSwitch(strings, serviceState.isRunning, onStartService, onEmergencyStop)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -183,12 +173,8 @@ fun HomeScreen(
                         )
                     }
                 }
+                if (!strings.isRtl) AssistantSwitch(strings, serviceState.isRunning, onStartService, onEmergencyStop)
             }
-        }
-
-        item {
-            RecorderCard(recognitionState, strings.isRtl, permissions.microphoneGranted,
-                onStartRecording, onStopRecording, onRefreshPermissions, onOpenSpeech)
         }
 
         item {
@@ -203,145 +189,9 @@ fun HomeScreen(
             }
         }
 
-        // Hero Assistant Core Card (crisp white surface with subtle elevation in Minimal Light)
         item {
-            val isRunning = serviceState.isRunning
-            val isEmergencyStopped = voiceStatus.assistantState == AssistantState.EMERGENCY_STOPPED
-            val heroStatusLabel = when {
-                isRunning -> strings.statusServiceActive
-                isEmergencyStopped -> strings.statusEmergencyStopped
-                else -> strings.statusIdle
-            }
-            val heroAccent = when {
-                isRunning -> semantic.activeFg
-                isEmergencyStopped -> semantic.dangerFg
-                else -> semantic.deferredFg
-            }
-            val heroBg = when {
-                isRunning -> semantic.activeBg
-                isEmergencyStopped -> semantic.dangerBg
-                else -> semantic.deferredBg
-            }
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = if (semantic.isLight) 3.dp else 0.dp,
-                border = BorderStroke(
-                    1.dp,
-                    if (isRunning) semantic.activeFg.copy(alpha = 0.45f)
-                    else MaterialTheme.colorScheme.outline
-                )
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.size(124.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.mersana_hero_core_1798265973068),
-                            contentDescription = strings.assistantStatusTitle,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(124.dp)
-                                .clip(CircleShape)
-                                .alpha(if (isRunning) pulseAlpha else 0.92f)
-                        )
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.52f),
-                            modifier = Modifier.size(46.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (isRunning) Icons.Rounded.GraphicEq else Icons.Rounded.MicOff,
-                                    contentDescription = heroStatusLabel,
-                                    tint = if (isRunning) Color(0xFF4ADE80) else Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    StatusPill(
-                        label = heroStatusLabel,
-                        textColor = heroAccent,
-                        containerColor = heroBg,
-                        modifier = Modifier.testTag("hero_assistant_status")
-                    )
-
-                    Text(
-                        text = strings.wakeWordLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold
-                    )
-
-                    // Primary action buttons
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = onStartService,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp)
-                                .testTag("activate_assistant_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            enabled = !isRunning,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = strings.activateAssistant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = onEmergencyStop,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp)
-                                .testTag("emergency_stop_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.primary
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Stop,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = strings.emergencyStop,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
+            RecorderCard(recognitionState, strings.isRtl, permissions.microphoneGranted,
+                onStartRecording, onStopRecording, onRefreshPermissions, onOpenSpeech)
         }
 
         // Inline dry-run validation feedback banner
@@ -626,6 +476,22 @@ fun HomeScreen(
             isRtl = strings.isRtl,
             onSelectTheme = { mode -> onSelectTheme(mode) },
             onDismiss = { showThemeSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun AssistantSwitch(strings: MersanaStrings, isRunning: Boolean, onStart: () -> Unit, onStop: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        androidx.compose.material3.Switch(
+            checked = isRunning,
+            onCheckedChange = { on -> if (on) onStart() else onStop() },
+            modifier = Modifier.testTag("activate_assistant_button")
+        )
+        Text(
+            text = if (isRunning) strings.active else strings.inactive,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onBackground
         )
     }
 }

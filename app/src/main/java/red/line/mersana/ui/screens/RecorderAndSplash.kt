@@ -24,7 +24,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import com.example.R
-import red.line.mersana.ui.components.MersanaSectionCard
 import red.line.mersana.speech.SpeechRecognitionState as S
 
 @Composable
@@ -39,26 +38,28 @@ fun RecorderCard(state: S, rtl: Boolean, micGranted: Boolean, onStart: () -> Uni
     val level = (state as? S.Listening)?.rmsLevel ?: 0f
     val scale by animateFloatAsState(if (listening) 1f + level.coerceIn(0f, 1f) * 0.25f else 1f, label = "mic")
     val color = if (listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    MersanaSectionCard {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+      Surface(Modifier.width(220.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledIconButton(
                 onClick = {
                     if (listening) onStop() else if (micGranted) onStart() else ask.launch(Manifest.permission.RECORD_AUDIO)
                 },
                 enabled = !busy,
-                modifier = Modifier.size(96.dp).scale(scale).testTag("home_record_button"),
+                modifier = Modifier.size(60.dp).scale(scale).testTag("home_record_button"),
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = color)
             ) {
                 Icon(if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                    t(if (listening) "توقف ضبط" else "شروع ضبط", if (listening) "Stop" else "Record"), Modifier.size(44.dp))
+                    t(if (listening) "توقف ضبط" else "شروع ضبط", if (listening) "Stop" else "Record"), Modifier.size(28.dp))
             }
             Text(
                 when {
                     listening -> t("در حال گوش دادن… برای توقف بزنید", "Listening… tap to stop")
                     busy -> t("لطفاً کمی صبر کنید…", "Please wait…")
                     else -> t("برای شروع ضبط بزنید", "Tap to record")
-                }, style = MaterialTheme.typography.titleMedium
+                }, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center
             )
             val text = when (state) {
                 is S.Listening -> state.partialText
@@ -68,9 +69,10 @@ fun RecorderCard(state: S, rtl: Boolean, micGranted: Boolean, onStart: () -> Uni
                 is S.Error -> state.message
                 else -> ""
             }
-            if (text.isNotBlank()) Text(text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+            if (text.isNotBlank()) Text(text, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             if (state is S.ModelMissing) OutlinedButton(onClick = onOpenSpeech) { Text(t("دانلود مدل گفتار", "Get speech model")) }
         }
+      }
     }
 }
 

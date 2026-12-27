@@ -172,7 +172,8 @@ class ModelDownloadManager(
             // 6. Check free disk space (3x compressed archive size)
             updateState(language, ModelDownloadState.CheckingStorage)
             val expectedBytes = expectedSizeBytesOverride?.invoke(language) ?: language.exactZipSizeBytes
-            val requiredBytes = expectedBytes * STORAGE_MULTIPLIER
+            val requiredBytes = (if (expectedBytes > 0L) expectedBytes
+                else language.approxZipSizeMb * 1024L * 1024L) * STORAGE_MULTIPLIER
             val availableBytes = downloadGateway.getAvailableBytes()
             if (availableBytes < requiredBytes) {
                 val neededMb = (requiredBytes / (1024L * 1024L)).coerceAtLeast(1L)
@@ -594,7 +595,7 @@ class ModelDownloadManager(
 
             val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
             val expectedHash = expectedHashOverride?.invoke(language) ?: language.expectedSha256
-            if (!actualHash.equals(expectedHash, ignoreCase = true)) {
+            if (expectedHash.isNotEmpty() && !actualHash.equals(expectedHash, ignoreCase = true)) {
                 failInstallLocked(
                     language = language,
                     record = record,
@@ -679,7 +680,7 @@ class ModelDownloadManager(
         updateState(language, ModelDownloadState.Verifying)
         val actualHash = runCatching { computeFileSha256(partFile) }.getOrNull() ?: return false
         val expectedHash = expectedHashOverride?.invoke(language) ?: language.expectedSha256
-        if (!actualHash.equals(expectedHash, ignoreCase = true)) {
+        if (expectedHash.isNotEmpty() && !actualHash.equals(expectedHash, ignoreCase = true)) {
             return false
         }
 
@@ -741,11 +742,11 @@ class ModelDownloadManager(
         if (!url.startsWith("https://", ignoreCase = true)) {
             return "فقط دانلود از آدرس‌های امن HTTPS مجاز است."
         }
-        val allowedUrl = ALLOWED_URLS[language]
+        val allowedUrl = if (language == SpeechLanguage.FA && FaModelChoice.full) FaModelChoice.URL else ALLOWED_URLS[language]
         if (urlOverrideForTest == null && url != allowedUrl) {
             return "آدرس منبع دانلود با لینک رسمی مدل ${language.recommendedModelName} مطابقت ندارد."
         }
-        val allowedModel = ALLOWED_MODEL_IDS[language]
+        val allowedModel = if (language == SpeechLanguage.FA && FaModelChoice.full) FaModelChoice.NAME else ALLOWED_MODEL_IDS[language]
         if (language.recommendedModelName != allowedModel) {
             return "شناسه مدل نامعتبر است."
         }

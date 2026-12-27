@@ -254,6 +254,7 @@ fun MersanaApp(viewModel: MersanaViewModel) {
                                 modelMessage = modelImportMessage,
                                 isImportingModel = isImportingModel,
                                 onSelectLanguage = viewModel::selectSpeechLanguage,
+                                onSelectFaModel = viewModel::selectFaModel,
                                 onStartRecording = viewModel::startSpeechTest,
                                 onStopRecording = viewModel::stopSpeechTest,
                                 onClearResult = viewModel::clearSpeechResult,

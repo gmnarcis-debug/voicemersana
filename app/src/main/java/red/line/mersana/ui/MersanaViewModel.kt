@@ -220,6 +220,19 @@ class MersanaViewModel(
         }
     }
 
+    fun selectFaModel(full: Boolean) {
+        viewModelScope.launch {
+            container.wakeWordEngine.pause()
+            container.sttEngine.release()
+            container.speechModelManager.selectFaModel(full)
+            container.modelDownloadManager.syncWithInstalledModels()
+            container.modelDownloadManager.refreshDownloadStates()
+            container.sttEngine.refreshModels()
+            container.voiceController.refreshEngineReadiness()
+            restartAssistant()
+        }
+    }
+
     /** Reloads the background assistant after its language or model changed. */
     private suspend fun restartAssistant() {
         if (container.sttEngine.state.value == SttEngineState.Listening) return

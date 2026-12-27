@@ -122,7 +122,7 @@ class VoskWakeWordEngine(
             return fail("PERMISSION_DENIED", "مجوز میکروفون داده نشده است. بعد از دادن مجوز، دوباره «شروع سرویس» را بزنید.")
         }
         val lang = language()
-        val path = modelManager.getModelInfo(lang).takeIf { it.isValid }?.modelPath
+        val path = modelManager.wakeModelPath(lang)
             ?: return fail("MODEL_NOT_INSTALLED", "مدل گفتار ${lang.displayNameFa} نصب نیست. ابتدا آن را دانلود کنید.")
         val previous = job
         job = scope.launch {
@@ -140,7 +140,13 @@ class VoskWakeWordEngine(
     private suspend fun listen(recorder: AudioRecorder, path: String, lang: SpeechLanguage) {
         val backend = NativeVoskBackend()
         try {
-            backend.loadModel(path, Pcm16MonoResampler.TARGET_SAMPLE_RATE_HZ.toFloat())
+            val guard = path.contains("fa_full")
+            if (guard) modelManager.loadingMark().createNewFile()
+            try {
+                backend.loadModel(path, Pcm16MonoResampler.TARGET_SAMPLE_RATE_HZ.toFloat())
+            } finally {
+                if (guard) modelManager.loadingMark().delete()
+            }
             val buffer = ByteArray(AndroidAudioRecorder.DEFAULT_CHUNK_BYTES)
             var awaitUntil = 0L
             var pendingMessage = ""

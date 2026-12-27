@@ -41,7 +41,6 @@ private fun Context.open(url: String, fallback: String? = null) {
 fun AboutScreen(strings: MersanaStrings, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     fun t(fa: String, en: String) = if (strings.isRtl) fa else en
-    var showLicenses by remember { mutableStateOf(false) }
     val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 30.sp)
 
     @Composable
@@ -64,8 +63,8 @@ fun AboutScreen(strings: MersanaStrings, modifier: Modifier = Modifier) {
         }
         item {
             MersanaSectionCard {
-                Text(t("مرسانا همراه فارسی‌زبان گوشی شماست. کافی است صدایش کنید تا برنامه‌ها را باز کند، چراغ‌قوه و صدا را تنظیم کند و کارهای روزمره را ساده‌تر کند. تشخیص گفتار روی خود گوشی انجام می‌شود و پس از دریافت مدل گفتار، به اینترنت نیازی ندارد؛ صدای شما پیش خودتان می‌ماند.",
-                    "Mersana is your voice assistant. Ask it to open apps, control the flashlight and volume, and simplify daily tasks. Speech is recognized on your phone; once the speech model is downloaded it works offline."), style = body)
+                Text(t("مرسانا دستیار صوتی فارسی برای گوشی‌های اندروید است که انجام کارهای روزمره را ساده و سریع می‌کند. با فرمان صوتی می‌توانید برنامه‌ها را باز کنید، تماس بگیرید، پیام آماده کنید، آلارم و یادآور بگذارید و صدا و چراغ‌قوه را مدیریت کنید.\n\nتشخیص گفتار به‌طور کامل روی گوشی شما انجام می‌شود. پس از دریافت مدل گفتار، برای تشخیص صدا به اینترنت نیازی نیست و صدای شما به هیچ سروری ارسال نمی‌شود.",
+                    "Mersana is a Persian voice assistant for Android that makes everyday tasks quick and simple. Use your voice to open apps, make calls, prepare messages, set alarms and reminders, and control volume and the flashlight.\n\nSpeech recognition runs entirely on your phone. Once a speech model is downloaded, recognizing your voice needs no internet, and your audio is never sent to any server."), style = body)
             }
         }
         item {
@@ -90,11 +89,6 @@ fun AboutScreen(strings: MersanaStrings, modifier: Modifier = Modifier) {
             Action(Icons.Rounded.Apps, t("دیگر برنامه‌های ما", "More of our apps"), "more_apps_button") {
                 context.open("https://myket.ir/developer/dev-36089")
             }
-        }
-        item {
-            TextButton({ showLicenses = !showLicenses }) { Text(t("مجوزهای متن‌باز", "Open-source licenses")) }
-            if (showLicenses) Text("AndroidX, Jetpack Compose, Kotlin Coroutines, Vosk: Apache 2.0\nVazirmatn, JetBrains Mono: SIL OFL 1.1",
-                style = MaterialTheme.typography.bodySmall)
         }
     }
 }

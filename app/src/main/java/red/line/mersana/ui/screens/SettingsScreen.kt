@@ -189,7 +189,7 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "${AppConfig.VERSION_NAME} (Build ${AppConfig.VERSION_CODE}) • ${AppConfig.APPLICATION_ID}",
+                            text = "${AppConfig.VERSION_NAME} (Build ${AppConfig.VERSION_CODE})",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

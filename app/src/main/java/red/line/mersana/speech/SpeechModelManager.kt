@@ -30,10 +30,33 @@ class SpeechModelManager(
         if (!modelsBaseDir.exists()) {
             modelsBaseDir.mkdirs()
         }
+        // A leftover loading mark means the app died while loading the full model: go back to small.
+        if (loadingMark().exists()) {
+            loadingMark().delete()
+            fullMark().delete()
+        }
+        FaModelChoice.full = fullMark().exists()
     }
 
-    fun getModelDirectory(language: SpeechLanguage): File =
-        File(modelsBaseDir, language.code)
+    private fun fullMark() = File(modelsBaseDir, "fa_use_full")
+    fun loadingMark() = File(modelsBaseDir, "fa_full_loading")
+
+    fun selectFaModel(full: Boolean) {
+        if (full) fullMark().createNewFile() else fullMark().delete()
+        FaModelChoice.full = full
+    }
+
+    fun getModelDirectory(language: SpeechLanguage): File = File(
+        modelsBaseDir,
+        if (language == SpeechLanguage.FA && FaModelChoice.full) "fa_full" else language.code
+    )
+
+    /** Background wake word prefers the small Persian model, to save memory and battery. */
+    fun wakeModelPath(language: SpeechLanguage): String? {
+        val small = File(modelsBaseDir, language.code)
+        val valid = validateModelDirectory(small) as? ModelValidationResult.Valid
+        return valid?.rootDirectoryPath ?: getModelInfo(language).takeIf { it.isValid }?.modelPath
+    }
 
     fun getModelInfo(language: SpeechLanguage): VoskModelInfo {
         val dir = getModelDirectory(language)
@@ -242,6 +265,11 @@ class SpeechModelManager(
                 if (!canonicalOut.startsWith(canonicalDest) && canonicalOut != destinationDir.canonicalPath) {
                     throw SecurityException("Zip Slip entry rejected: ${entry.name}")
                 }
+                // Optional rescoring data needs gigabytes of RAM; do not install it.
+                if (listOf("/rescore/", "/rnnlm/", "/test/").any { "/${entry.name}".contains(it) }) {
+                    entry = zis.nextEntry
+                    continue
+                }
                 if (entry.isDirectory) {
                     outFile.mkdirs()
                 } else {
@@ -284,6 +312,6 @@ class SpeechModelManager(
         const val MODELS_DIR_NAME = "vosk_models"
         // Safe minimum threshold (real Vosk models are tens of MB; unit tests can pass mock files > 64B only via override? Keep realistic 128B for structural smoke while real check rejects empty/tiny junk files)
         const val MIN_VALID_MODEL_BYTES = 1024L
-        const val MAX_UNCOMPRESSED_MODEL_BYTES = 600L * 1024L * 1024L // 600 MB cap
+        const val MAX_UNCOMPRESSED_MODEL_BYTES = 1600L * 1024L * 1024L // full Persian model without rescore is about 1 GB
     }
 }

@@ -150,6 +150,7 @@ class VoskSpeechRecognitionEngine(
     private val isSessionActive = AtomicBoolean(false)
 
     private var loadedLanguage: SpeechLanguage? = null
+    private var loadedPath: String? = null
     private var captureJob: Job? = null
     private var sessionStartMillis: Long = 0L
     private val accumulatedSegments = StringBuilder()
@@ -346,7 +347,7 @@ class VoskSpeechRecognitionEngine(
                 }
 
                 // Skip reload if the exact model is already cached in memory.
-                if (loadedLanguage == language) {
+                if (loadedLanguage == language && loadedPath == info.modelPath) {
                     _diagnostics.update {
                         it.copy(
                             activeLanguageCode = language.code,
@@ -367,8 +368,15 @@ class VoskSpeechRecognitionEngine(
                     )
                 }
                 try {
-                    backend.loadModel(info.modelPath, Pcm16MonoResampler.TARGET_SAMPLE_RATE_HZ.toFloat())
+                    val guard = language == SpeechLanguage.FA && FaModelChoice.full
+                    if (guard) modelManager.loadingMark().createNewFile()
+                    try {
+                        backend.loadModel(info.modelPath, Pcm16MonoResampler.TARGET_SAMPLE_RATE_HZ.toFloat())
+                    } finally {
+                        if (guard) modelManager.loadingMark().delete()
+                    }
                     loadedLanguage = language
+                    loadedPath = info.modelPath
                     _state.value = SttEngineState.Idle
                     _recognitionState.value = SpeechRecognitionState.Idle
                     _diagnostics.update {
