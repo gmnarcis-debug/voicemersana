@@ -59,6 +59,20 @@ class VoskWakeWordEngine(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
 
+    @Volatile
+    private var paused = false
+
+    /** Releases the microphone (returns only once it is free) for the manual speech test. */
+    suspend fun pause() {
+        paused = true
+        job?.cancelAndJoin()
+    }
+
+    suspend fun resume(restart: Boolean) {
+        paused = false
+        if (restart) start()
+    }
+
     var onWake: () -> Unit = {}
     var onCommand: suspend (String, SpeechLanguage) -> Unit = { _, _ -> }
     var onProblem: (String) -> Unit = {}
@@ -66,7 +80,7 @@ class VoskWakeWordEngine(
     val isListening: Boolean get() = job?.isActive == true
 
     override suspend fun start(): MersanaResult<Unit> {
-        if (isListening) return MersanaResult.Success(Unit)
+        if (paused || isListening) return MersanaResult.Success(Unit)
         val recorder = recorderFactory()
         if (!recorder.hasMicrophonePermission()) {
             return fail("PERMISSION_DENIED", "مجوز میکروفون داده نشده است. بعد از دادن مجوز، دوباره «شروع سرویس» را بزنید.")
@@ -91,19 +105,31 @@ class VoskWakeWordEngine(
         val backend = NativeVoskBackend()
         try {
             backend.loadModel(path, Pcm16MonoResampler.TARGET_SAMPLE_RATE_HZ.toFloat())
-            val started = recorder.startRecording()
-            if (started is MersanaResult.Error) {
-                onProblem(started.message)
-                return
-            }
-            _state.value = WakeWordState.Armed
             val buffer = ByteArray(AndroidAudioRecorder.DEFAULT_CHUNK_BYTES)
             var awaitUntil = 0L
+            val segment = java.io.ByteArrayOutputStream()
+            var micProblemReported = false
             while (currentCoroutineContext().isActive) {
+                // The mic can be taken away (phone call, another recorder): keep retrying.
+                if (!recorder.isRecording) {
+                    val started = recorder.startRecording()
+                    if (started is MersanaResult.Error) {
+                        if (!micProblemReported) onProblem(started.message)
+                        micProblemReported = true
+                        _state.value = WakeWordState.Stopped
+                        delay(3_000)
+                        continue
+                    }
+                    micProblemReported = false
+                    segment.reset()
+                    backend.resetRecognizer()
+                    _state.value = WakeWordState.Armed
+                }
                 val read = recorder.readChunk(buffer)
                 if (read < 0) {
-                    onProblem("خواندن میکروفون متوقف شد. سرویس را دوباره شروع کنید.")
-                    return
+                    recorder.stopAndRelease()
+                    delay(1_000)
+                    continue
                 }
                 if (read < 2) {
                     delay(20)
@@ -113,7 +139,11 @@ class VoskWakeWordEngine(
                 val pcm = if (rate == Pcm16MonoResampler.TARGET_SAMPLE_RATE_HZ) buffer
                 else Pcm16MonoResampler.resampleTo16kHz(buffer, read, rate)
                 val length = if (pcm === buffer) read else pcm.size
+                if (segment.size() > MAX_SEGMENT_BYTES) segment.reset()
+                segment.write(pcm, 0, length)
                 if (!backend.acceptAudio(pcm, length)) continue
+                val audio = segment.toByteArray()
+                segment.reset()
 
                 val text = VoskJsonParser.extractFinalText(backend.getResultJson())
                 if (text.isBlank()) continue
@@ -131,7 +161,15 @@ class VoskWakeWordEngine(
                 }
                 if (command != null) {
                     awaitUntil = 0L
-                    onCommand(command, lang)
+                    val best = if (lang == SpeechLanguage.FA) {
+                        val constrained = runCatching {
+                            backend.decodeWithGrammar(
+                                audio, Pcm16MonoResampler.TARGET_SAMPLE_RATE_HZ.toFloat(), CommandGrammar.json
+                            )
+                        }.getOrDefault("")
+                        CommandGrammar.choose(constrained, command)
+                    } else command
+                    onCommand(best, lang)
                     _state.value = WakeWordState.Armed
                 }
             }
@@ -152,5 +190,6 @@ class VoskWakeWordEngine(
 
     private companion object {
         const val COMMAND_WINDOW_MS = 10_000L
+        const val MAX_SEGMENT_BYTES = 16_000 * 2 * 15
     }
 }

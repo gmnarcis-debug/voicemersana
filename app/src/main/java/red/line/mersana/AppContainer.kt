@@ -27,7 +27,7 @@ import red.line.mersana.speech.AudioRecorder
 import red.line.mersana.speech.DataStoreDownloadRecordStore
 import red.line.mersana.speech.DownloadRecordStore
 import red.line.mersana.speech.ModelDownloadManager
-import red.line.mersana.speech.PlannedOfflineTtsContract
+import red.line.mersana.speech.AndroidOfflineTts
 import red.line.mersana.speech.VoskWakeWordEngine
 import red.line.mersana.actions.DeviceCommandRunner
 import red.line.mersana.speech.SystemDownloadGateway
@@ -83,7 +83,7 @@ class AppContainer(context: Context) {
         VoskWakeWordEngine(speechModelManager, { AndroidAudioRecorder(appContext) }, { sttEngine.activeLanguage.value })
     }
     val deviceCommandRunner: DeviceCommandRunner by lazy { DeviceCommandRunner(appContext, commandValidator) }
-    val ttsEngine: TextToSpeechEngine by lazy { PlannedOfflineTtsContract() }
+    val ttsEngine: TextToSpeechEngine by lazy { AndroidOfflineTts(appContext) }
 
     val voiceController: VoiceController by lazy {
         DefaultVoiceController(sttEngine, wakeWordEngine, ttsEngine)

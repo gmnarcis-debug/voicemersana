@@ -40,14 +40,14 @@ class SafeStageOneCommandExecutor(
                 } else {
                     MersanaResult.Deferred(
                         featureName = validation.definition.titleFa,
-                        reason = "در مراحل بعدی فعال می‌شود (مرحله اول فقط زیرساخت است)."
+                        reason = "این آزمایش فقط بررسی می‌کند؛ برای اجرا «مرسانا» را صدا بزنید."
                     )
                 }
             }
             is ValidationResult.Valid -> {
                 MersanaResult.Deferred(
                     featureName = validation.definition.titleFa,
-                    reason = "در مراحل بعدی فعال می‌شود (مرحله اول فقط زیرساخت است)."
+                    reason = "این آزمایش فقط بررسی می‌کند؛ برای اجرا «مرسانا» را صدا بزنید."
                 )
             }
         }

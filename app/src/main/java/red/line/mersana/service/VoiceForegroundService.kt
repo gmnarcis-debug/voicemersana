@@ -108,8 +108,15 @@ class VoiceForegroundService : Service() {
             // Main thread: startActivity, camera and UI feedback.
             withContext(Dispatchers.Main) {
                 val parsed = container.commandParser.parse(text, language.toCommandLanguage())
-                val result = container.deviceCommandRunner.run(parsed)
-                report(result.resultMessage)
+                val prefs = runCatching { container.settingsRepository.settings.first() }.getOrNull()
+                val result = container.deviceCommandRunner.run(parsed, prefs?.requireConfirmationForSensitive ?: true)
+                // The ongoing notification is mandatory on Android; these switches control the extras.
+                report(
+                    result.resultMessage,
+                    toast = prefs?.notificationsEnabled ?: true,
+                    update = prefs?.persistentServiceNotification ?: true
+                )
+                container.ttsEngine.speak(result.resultMessage.replace("مرسانا", "دستیار"), result.language)
                 runCatching {
                     if (container.settingsRepository.settings.first().saveCommandHistory) {
                         container.commandRepository.recordCommand(result)
@@ -120,13 +127,13 @@ class VoiceForegroundService : Service() {
         scope.launch { engine.start() }
     }
 
-    private fun report(message: String) {
+    private fun report(message: String, toast: Boolean = true, update: Boolean = true) {
         Handler(Looper.getMainLooper()).post {
             if (!_serviceState.value.isRunning) return@post
             runCatching {
-                getSystemService(NotificationManager::class.java)
+                if (update) getSystemService(NotificationManager::class.java)
                     .notify(AppConfig.SERVICE_NOTIFICATION_ID, buildServiceNotification(this, message))
-                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                if (toast) Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
             }
         }
     }

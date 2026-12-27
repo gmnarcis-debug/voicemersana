@@ -43,8 +43,8 @@ class RuleBasedCommandParser(
             if (language == CommandLanguage.FA) "فرمان ناشناخته است و اجرا نمی‌شود."
             else "Unknown command; execution blocked."
         } else {
-            if (language == CommandLanguage.FA) "در مراحل بعدی فعال می‌شود (فاز زیرساخت)."
-            else "Will be enabled in a future stage (foundation phase)."
+            if (language == CommandLanguage.FA) "فرمان تشخیص داده شد. برای اجرا، «مرسانا» را صدا بزنید."
+            else "Command recognized. Say \"Mersana\" to run it."
         }
 
         return CommandModel(
@@ -61,7 +61,12 @@ class RuleBasedCommandParser(
 
     private fun classifyCandidate(normalized: String): ActionType {
         val lower = normalized.lowercase()
+        // "open the messages app" must open it, not start a message.
+        val wantsOpen = listOf("باز کن", "بازکن", "باز بکن", "open ").any { lower.contains(it) }
         return when {
+            listOf("پیام بده", "پیام بفرست", "اس ام اس").any { lower.contains(it) } -> ActionType.SEND_MESSAGE
+            listOf("زنگ بزن", "تماس بگیر").any { lower.contains(it) } -> ActionType.CALL_CONTACT
+            wantsOpen && listOf("چراغ", "فلش", "flashlight", "فایل", "file").none { lower.contains(it) } -> ActionType.OPEN_APP
             lower.contains("چراغ") || lower.contains("فلش") || lower.contains("flashlight") -> ActionType.TOGGLE_FLASHLIGHT
             lower.contains("روشنایی") || lower.contains("نور ") || lower.contains("brightness") -> ActionType.ADJUST_BRIGHTNESS
             lower.contains("صدا") || lower.contains("آهنگ") || lower.contains("موزیک") || lower.contains("موسیقی") || lower.contains("music") || lower.contains("volume") || lower.contains("media") -> ActionType.MEDIA_CONTROL

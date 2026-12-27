@@ -1,6 +1,10 @@
 package red.line.mersana.actions
 
+import android.Manifest
 import android.app.ActivityManager
+import android.content.ContentUris
+import android.content.pm.PackageManager
+import android.provider.ContactsContract
 import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
@@ -25,7 +29,7 @@ class DeviceCommandRunner(
     private val context: Context,
     private val validator: CommandValidator
 ) {
-    fun run(command: CommandModel): CommandModel {
+    fun run(command: CommandModel, requireConfirmation: Boolean = true): CommandModel {
         if (validator.validate(command) is ValidationResult.Invalid) {
             return command.done(false, "متوجه نشدم: «${command.originalText}»")
         }
@@ -38,16 +42,9 @@ class DeviceCommandRunner(
                 ActionType.MEDIA_CONTROL -> media(command, words, ::has)
                 ActionType.ADJUST_BRIGHTNESS -> brightness(command, words.none { it.startsWith("کم") } && !has("down", "lower"))
                 ActionType.OPEN_APP -> openApp(command, words)
-                ActionType.CALL_CONTACT -> launch(
-                    command,
-                    Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + digits(text))),
-                    "صفحهٔ شماره‌گیر باز شد."
-                )
-                ActionType.SEND_MESSAGE -> launch(
-                    command,
-                    Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + digits(text))),
-                    "برنامهٔ پیامک باز شد."
-                )
+                ActionType.CALL_CONTACT -> call(command, text, requireConfirmation)
+                ActionType.SEND_MESSAGE -> message(command, text)
+                ActionType.FILE_SEARCH -> findFile(command, words)
                 else -> command.done(false, "این فرمان هنوز پشتیبانی نمی‌شود.")
             }
         }.getOrElse { command.done(false, "اجرای فرمان ناموفق بود: ${it.message}") }
@@ -65,6 +62,94 @@ class DeviceCommandRunner(
             else -> null
         }
     }.joinToString("")
+
+    private fun allowed(permission: String) =
+        context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun normal(s: String) =
+        s.replace('\u200C', ' ').replace('ي', 'ی').replace('ك', 'ک').trim().lowercase()
+
+    /** Returns (display name, number), or null when no single contact matches. */
+    private fun contact(name: String): Pair<String, String>? {
+        if (name.isBlank() || !allowed(Manifest.permission.READ_CONTACTS)) return null
+        val phone = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+        val columns = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+        val all = mutableListOf<Pair<String, String>>()
+        context.contentResolver.query(phone, columns, null, null, null)?.use {
+            while (it.moveToNext()) all += (it.getString(0) ?: "") to (it.getString(1) ?: "")
+        }
+        val exact = all.filter { normal(it.first) == name }
+        val close = exact.ifEmpty { all.filter { " ${normal(it.first)} ".contains(" $name ") } }
+        return close.distinctBy { it.first }.singleOrNull()
+    }
+
+    private fun nameIn(part: String): String {
+        val noise = setOf(
+            "به", "با", "برای", "زنگ", "بزن", "تماس", "بگیر", "پیام", "پیامک", "اس", "ام", "رو", "را",
+            "یه", "یک", "لطفا", "call", "send", "message", "sms", "to", "a"
+        )
+        return part.split(" ").filterNot { it in noise }.joinToString(" ").trim()
+    }
+
+    private fun call(command: CommandModel, text: String, requireConfirmation: Boolean): CommandModel {
+        var number = digits(text)
+        var label = number
+        if (number.isEmpty()) {
+            val name = nameIn(text)
+            val found = contact(name)
+            if (found != null) {
+                label = found.first
+                number = found.second
+            } else if (name.isNotEmpty()) {
+                return launch(command, Intent(Intent.ACTION_DIAL), "مخاطب «$name» را دقیق پیدا نکردم.")
+            }
+        }
+        val direct = !requireConfirmation && number.isNotEmpty() && allowed(Manifest.permission.CALL_PHONE)
+        val action = if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL
+        return launch(
+            command,
+            Intent(action, Uri.fromParts("tel", number, null)),
+            if (direct) "در حال تماس با $label" else "شماره‌گیر برای $label باز شد."
+        )
+    }
+
+    /** "به علی پیام بده سلام": name before the verb, text after it. The user presses send. */
+    private fun message(command: CommandModel, text: String): CommandModel {
+        val verb = Regex("(^| )(بده|بفرست|بنویس)( |$)").find(text)
+        val head = if (verb != null) text.substring(0, verb.range.first) else text
+        val body = if (verb != null) text.substring(verb.range.last + 1).trim() else ""
+        val number = digits(head).ifEmpty { contact(nameIn(head))?.second.orEmpty() }
+        val intent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null))
+        if (body.isNotEmpty()) intent.putExtra("sms_body", body)
+        return launch(command, intent, "پیامک آماده است؛ دکمهٔ ارسال را بزنید.")
+    }
+
+    private fun findFile(command: CommandModel, words: List<String>): CommandModel {
+        val noise = setOf("فایل", "پیدا", "کن", "باز", "جستجو", "بگرد", "رو", "را", "دنبال", "file", "find", "search", "open")
+        val name = words.filterNot { it in noise }.joinToString(" ").trim()
+        if (name.isEmpty()) return command.done(false, "اسم فایل را هم بگویید.")
+        val files = MediaStore.Files.getContentUri("external")
+        val columns = arrayOf(
+            MediaStore.Files.FileColumns._ID,
+            MediaStore.Files.FileColumns.DISPLAY_NAME,
+            MediaStore.Files.FileColumns.MIME_TYPE
+        )
+        context.contentResolver.query(
+            files, columns, "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?", arrayOf("%$name%"),
+            "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
+        )?.use {
+            if (it.moveToFirst()) {
+                val view = Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(ContentUris.withAppendedId(files, it.getLong(0)), it.getString(2) ?: "*/*")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                return launch(command, view, "فایل ${it.getString(1)} باز شد.")
+            }
+        }
+        return command.done(false, "فایلی با نام «$name» پیدا نشد.")
+    }
 
     private fun flashlight(command: CommandModel, on: Boolean): CommandModel {
         val camera = context.getSystemService(CameraManager::class.java)

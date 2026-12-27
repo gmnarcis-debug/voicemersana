@@ -2,6 +2,7 @@ package red.line.mersana.ui
 
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -9,11 +10,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import red.line.mersana.AppContainer
 import red.line.mersana.commands.CommandLanguage
 import red.line.mersana.commands.CommandModel
+import red.line.mersana.commands.ExecutionStatus
+import red.line.mersana.speech.WakeWordMatcher
 import red.line.mersana.core.MersanaResult
 import red.line.mersana.core.VoiceEngineStatus
 import red.line.mersana.domain.model.AppSettings
@@ -26,6 +32,7 @@ import red.line.mersana.speech.SpeechDiagnostics
 import red.line.mersana.speech.SpeechLanguage
 import red.line.mersana.speech.SpeechRecognitionState
 import red.line.mersana.speech.SpeechResult
+import red.line.mersana.speech.SttEngineState
 import red.line.mersana.speech.VoskModelInfo
 
 data class DryRunFeedback(
@@ -206,13 +213,44 @@ class MersanaViewModel(
     fun selectSpeechLanguage(language: SpeechLanguage) {
         viewModelScope.launch {
             container.sttEngine.setLanguage(language)
+            restartAssistant()
         }
+    }
+
+    /** Reloads the background assistant after its language or model changed. */
+    private suspend fun restartAssistant() {
+        if (container.sttEngine.state.value == SttEngineState.Listening) return
+        container.wakeWordEngine.pause()
+        container.wakeWordEngine.resume(VoiceForegroundService.serviceState.value.isRunning)
     }
 
     fun startSpeechTest() {
         _modelImportMessage.value = null
         viewModelScope.launch {
-            container.sttEngine.startListening()
+            // Only one recorder can use the mic: pause the assistant until the test ends.
+            container.wakeWordEngine.pause()
+            // Turn the assistant on as well, so it keeps listening after the app is closed.
+            if (container.permissionManager.isMicrophoneGranted() &&
+                !VoiceForegroundService.serviceState.value.isRunning
+            ) {
+                startService()
+            }
+            try {
+                container.sttEngine.startListening()
+                container.sttEngine.state.first { it != SttEngineState.Listening }
+            } finally {
+                // Also runs if the screen is closed mid-recording.
+                withContext(NonCancellable) {
+                    container.wakeWordEngine.resume(VoiceForegroundService.serviceState.value.isRunning)
+                }
+            }
+        }
+    }
+
+    /** Leaving the app ends a manual recording and hands the mic back to the assistant. */
+    fun onAppHidden() {
+        if (container.sttEngine.state.value == SttEngineState.Listening) {
+            container.sttEngine.stop()
         }
     }
 
@@ -223,13 +261,22 @@ class MersanaViewModel(
                     val speech = result.data
                     _lastSpeechResult.value = speech
                     if (speech.text.isNotBlank()) {
-                        val parsed = container.commandParser.parse(
-                            speech.text,
-                            speech.language.toCommandLanguage()
+                        // Saying the name first is optional here.
+                        val spoken = WakeWordMatcher.commandAfterWakeWord(speech.text)
+                            ?.takeIf { it.isNotBlank() } ?: speech.text
+                        val parsed = container.commandParser.parse(spoken, speech.language.toCommandLanguage())
+                        val done = container.deviceCommandRunner.run(
+                            parsed, settings.value.requireConfirmationForSensitive
                         )
-                        _parsedSpeechCommand.value = parsed
+                        _parsedSpeechCommand.value = done
+                        _modelImportMessage.value = DryRunFeedback(
+                            title = "مرسانا",
+                            message = done.resultMessage,
+                            isError = done.executionStatus != ExecutionStatus.SUCCESS
+                        )
+                        Toast.makeText(appContext, done.resultMessage, Toast.LENGTH_SHORT).show()
                         if (settings.value.saveCommandHistory) {
-                            container.commandRepository.recordCommand(parsed)
+                            container.commandRepository.recordCommand(done)
                         }
                     } else {
                         _parsedSpeechCommand.value = null
@@ -255,6 +302,7 @@ class MersanaViewModel(
             container.modelDownloadManager.startDownload(language) { _ ->
                 container.sttEngine.refreshModels()
                 container.voiceController.refreshEngineReadiness()
+                viewModelScope.launch { restartAssistant() }
             }
         }
     }
@@ -280,6 +328,7 @@ class MersanaViewModel(
                     container.sttEngine.refreshModels()
                     container.sttEngine.setLanguage(language)
                     container.voiceController.refreshEngineReadiness()
+                    restartAssistant()
                     val sizeMb = result.data.sizeBytes / (1024.0 * 1024.0)
                     _modelImportMessage.value = DryRunFeedback(
                         title = "OK",
@@ -304,7 +353,9 @@ class MersanaViewModel(
         viewModelScope.launch {
             container.modelDownloadManager.cancelDownload(language)
             container.sttEngine.release()
+            container.wakeWordEngine.pause()
             container.speechModelManager.deleteModel(language)
+            restartAssistant()
             container.modelDownloadManager.syncWithInstalledModels()
             container.sttEngine.refreshModels()
             container.voiceController.refreshEngineReadiness()

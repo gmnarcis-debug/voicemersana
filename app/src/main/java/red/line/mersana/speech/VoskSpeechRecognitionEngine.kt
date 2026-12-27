@@ -96,6 +96,27 @@ class NativeVoskBackend : VoskRecognizerBackend {
         rec.reset()
     }
 
+    /** Decodes recorded audio again with the loaded model, limited to the given phrases. */
+    fun decodeWithGrammar(audio: ByteArray, sampleRateHz: Float, grammarJson: String): String {
+        val loaded = model ?: return ""
+        val limited = Recognizer(loaded, sampleRateHz, grammarJson)
+        return try {
+            val parts = mutableListOf<String>()
+            var offset = 0
+            while (offset < audio.size) {
+                val chunk = audio.copyOfRange(offset, minOf(offset + 4096, audio.size))
+                if (limited.acceptWaveForm(chunk, chunk.size)) {
+                    parts += VoskJsonParser.extractFinalText(limited.result)
+                }
+                offset += chunk.size
+            }
+            parts += VoskJsonParser.extractFinalText(limited.finalResult)
+            parts.filter { it.isNotBlank() }.joinToString(" ")
+        } finally {
+            limited.close()
+        }
+    }
+
     override fun close() {
         val rec = recognizer
         val mdl = model

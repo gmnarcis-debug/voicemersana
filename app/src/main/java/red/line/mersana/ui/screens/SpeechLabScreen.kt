@@ -647,7 +647,7 @@ fun SpeechLabScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = if (isRtl) "تحلیل CommandParser (فقط بررسی)" else "CommandParser Analysis (Dry-Run)",
+                                text = if (isRtl) "نتیجهٔ اجرای فرمان" else "Command Result",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -664,7 +664,7 @@ fun SpeechLabScreen(
                             label = if (isUnknown) {
                                 if (isRtl) "فرمان ناشناخته" else "UNKNOWN"
                             } else {
-                                "${cmd.actionType.id} • ${if (isRtl) "بدون اجرا" else "Not executed"}"
+                                "${cmd.actionType.id} • ${cmd.resultMessage}"
                             },
                             textColor = if (isUnknown) semantic.dangerFg else semantic.deferredFg,
                             containerColor = if (isUnknown) semantic.dangerBg else semantic.deferredBg

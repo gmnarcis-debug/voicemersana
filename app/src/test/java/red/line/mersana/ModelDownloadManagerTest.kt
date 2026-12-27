@@ -151,17 +151,17 @@ class ModelDownloadManagerTest {
     @Test
     fun `verified Hugging Face URLs and official LFS SHA-256 constants remain intact`() {
         assertEquals(
-            "https://huggingface.co/rhasspy/vosk-models/resolve/main/fa/vosk-model-small-fa-0.5.zip",
+            "https://huggingface.co/localstack/vosk-models/resolve/main/vosk-model-small-fa-0.42.zip",
             SpeechLanguage.FA.downloadUrl
         )
         assertEquals(
             "https://huggingface.co/rhasspy/vosk-models/resolve/main/en/vosk-model-small-en-us-0.15.zip",
             SpeechLanguage.EN.downloadUrl
         )
-        assertEquals(62_153_530L, SpeechLanguage.FA.exactZipSizeBytes)
+        assertEquals(53_431_220L, SpeechLanguage.FA.exactZipSizeBytes)
         assertEquals(41_205_931L, SpeechLanguage.EN.exactZipSizeBytes)
         assertEquals(
-            "7e5697239c6bcbfd4188659bb92c8603cd3228a8a4370d789aaeb9d2eeac42c9",
+            "977cb5faa538f3a835ccfd35f5f6d8284b5c450b89c700b9bd4736b66536ad46",
             SpeechLanguage.FA.expectedSha256
         )
         assertEquals(
@@ -234,7 +234,7 @@ class ModelDownloadManagerTest {
             downloadId = faRecord.downloadId,
             status = SystemDownloadStatus.RUNNING,
             bytesDownloaded = 10_000_000L,
-            totalBytes = 62_153_530L
+            totalBytes = 53_431_220L
         )
         gateway.snapshots[enRecord.downloadId] = SystemDownloadSnapshot(
             downloadId = enRecord.downloadId,
@@ -265,7 +265,7 @@ class ModelDownloadManagerTest {
             downloadId = faRecord.downloadId,
             status = SystemDownloadStatus.RUNNING,
             bytesDownloaded = 12_000_000L,
-            totalBytes = 62_153_530L
+            totalBytes = 53_431_220L
         )
         restarted.refreshDownloadStates()
         val faState2 = restarted.downloadStates.value[SpeechLanguage.FA] as ModelDownloadState.Downloading
@@ -290,7 +290,7 @@ class ModelDownloadManagerTest {
         val externalDir = tempFolder.newFolder("ext_complete")
         val gateway = FakeDownloadGateway(externalDir)
         val store = InMemoryDownloadRecordStore()
-        val faZip = validModelZip("vosk-model-small-fa-0.5")
+        val faZip = validModelZip("vosk-model-small-fa-0.42")
         val faHash = sha256Hex(faZip)
 
         val modelManager = SpeechModelManager(modelsDir, dispatcher)
@@ -433,7 +433,7 @@ class ModelDownloadManagerTest {
         assertFalse(File(internalDir, "en_model.zip.part").exists())
 
         // 5. Previously valid installed Persian model remains intact despite failed English verification
-        assertTrue(modelManager.importModelFromZipStream(ByteArrayInputStream(validModelZip("vosk-model-small-fa-0.5")), SpeechLanguage.FA) is MersanaResult.Success)
+        assertTrue(modelManager.importModelFromZipStream(ByteArrayInputStream(validModelZip("vosk-model-small-fa-0.42")), SpeechLanguage.FA) is MersanaResult.Success)
         manager.syncWithInstalledModels()
         assertTrue(manager.downloadStates.value[SpeechLanguage.FA] is ModelDownloadState.Installed)
         assertTrue(modelManager.getModelInfo(SpeechLanguage.FA).isValid)
@@ -447,7 +447,7 @@ class ModelDownloadManagerTest {
         val externalDir = tempFolder.newFolder("ext_recover_part")
         val gateway = FakeDownloadGateway(externalDir)
         val store = InMemoryDownloadRecordStore()
-        val faZip = validModelZip("vosk-model-small-fa-0.5")
+        val faZip = validModelZip("vosk-model-small-fa-0.42")
         val faHash = sha256Hex(faZip)
 
         // Write complete internal temp archive as if process died right before extraction
@@ -460,7 +460,7 @@ class ModelDownloadManagerTest {
                 status = PersistedDownloadStatus.INSTALLING,
                 startedAtMs = 5_000L,
                 isInstalled = false,
-                relativeFileName = "vosk-model-small-fa-0.5.zip"
+                relativeFileName = "vosk-model-small-fa-0.42.zip"
             )
         )
 
@@ -530,7 +530,7 @@ class ModelDownloadManagerTest {
             status = PersistedDownloadStatus.RUNNING,
             startedAtMs = 99_999L,
             isInstalled = false,
-            relativeFileName = "vosk-model-small-fa-0.5.zip"
+            relativeFileName = "vosk-model-small-fa-0.42.zip"
         )
         dsStore.saveRecord(sample)
         val loaded = dsStore.getRecord(SpeechLanguage.FA)
@@ -550,7 +550,7 @@ class ModelDownloadManagerTest {
         val modelManager = SpeechModelManager(modelsDir, dispatcher)
 
         // Existing valid Persian model + leftover junk .part
-        assertTrue(modelManager.importModelFromZipStream(ByteArrayInputStream(validModelZip("vosk-model-small-fa-0.5")), SpeechLanguage.FA) is MersanaResult.Success)
+        assertTrue(modelManager.importModelFromZipStream(ByteArrayInputStream(validModelZip("vosk-model-small-fa-0.42")), SpeechLanguage.FA) is MersanaResult.Success)
         val orphan = File(internalDir, "fa_model.zip.part").apply { writeBytes(ByteArray(256)) }
 
         val manager = ModelDownloadManager(

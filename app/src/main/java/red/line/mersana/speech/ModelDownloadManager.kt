@@ -836,12 +836,12 @@ class ModelDownloadManager(
         private const val MIN_SPEED_WINDOW_MS = 250L
 
         private val ALLOWED_URLS = mapOf(
-            SpeechLanguage.FA to "https://huggingface.co/rhasspy/vosk-models/resolve/main/fa/vosk-model-small-fa-0.5.zip",
+            SpeechLanguage.FA to "https://huggingface.co/localstack/vosk-models/resolve/main/vosk-model-small-fa-0.42.zip",
             SpeechLanguage.EN to "https://huggingface.co/rhasspy/vosk-models/resolve/main/en/vosk-model-small-en-us-0.15.zip"
         )
 
         private val ALLOWED_MODEL_IDS = mapOf(
-            SpeechLanguage.FA to "vosk-model-small-fa-0.5",
+            SpeechLanguage.FA to "vosk-model-small-fa-0.42",
             SpeechLanguage.EN to "vosk-model-small-en-us-0.15"
         )
     }
