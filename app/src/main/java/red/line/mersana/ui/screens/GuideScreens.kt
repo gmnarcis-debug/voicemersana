@@ -1,0 +1,141 @@
+package red.line.mersana.ui.screens
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import red.line.mersana.accessibility.MersanaAccessibilityService
+import red.line.mersana.ui.components.MersanaSectionCard
+
+private class Step(val title: String, val why: String, val how: String,
+                   val permissions: List<String> = emptyList(), val settings: String? = null)
+
+private fun steps(): List<Step> {
+    val new = Build.VERSION.SDK_INT >= 33
+    return listOfNotNull(
+        Step("میکروفون", "برای شنیدن فرمان‌های صوتی شما لازم است.",
+            "۱. «اجازه می‌دهم» را بزنید.\n۲. در پیام گوشی گزینه اجازه دادن را انتخاب کنید.", listOf(Manifest.permission.RECORD_AUDIO)),
+        if (new) Step("اعلان‌ها", "برای نمایش روشن بودن دستیار و نتیجه فرمان‌ها.",
+            "۱. «اجازه می‌دهم» را بزنید.\n۲. اعلان را مجاز کنید.", listOf(Manifest.permission.POST_NOTIFICATIONS)) else null,
+        Step("مخاطبین", "تا وقتی می‌گویید «به رضا زنگ بزن» شماره رضا پیدا شود.",
+            "۱. «اجازه می‌دهم» را بزنید.\n۲. دسترسی مخاطبین را مجاز کنید.", listOf(Manifest.permission.READ_CONTACTS)),
+        Step("تماس تلفنی", "برای برقراری تماس با فرمان صوتی.",
+            "۱. «اجازه می‌دهم» را بزنید.\n۲. مدیریت تماس را مجاز کنید.", listOf(Manifest.permission.CALL_PHONE)),
+        Step("فایل‌ها و رسانه", "برای پیدا کردن و باز کردن فایل‌هایی که نام می‌برید.",
+            "۱. «اجازه می‌دهم» را بزنید.\n۲. دسترسی را مجاز کنید.",
+            if (new) listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO)
+            else listOf(Manifest.permission.READ_EXTERNAL_STORAGE)),
+        Step("تغییر تنظیمات سیستم", "برای کم و زیاد کردن نور صفحه.",
+            "۱. «باز کردن تنظیمات» را بزنید.\n۲. اجازه تغییر تنظیمات را روشن کنید.\n۳. دکمه بازگشت را بزنید.",
+            settings = Settings.ACTION_MANAGE_WRITE_SETTINGS),
+        Step("دسترس‌پذیری مرسانا", "تا وقتی برنامه بسته است بتواند برنامه‌ها و شماره‌گیر را باز کند.",
+            "۱. «باز کردن تنظیمات» را بزنید.\n۲. برنامه‌های نصب‌شده (یا سرویس‌ها) و سپس مرسانا را انتخاب کنید.\n۳. آن را روشن و تأیید کنید.\n۴. به برنامه برگردید.",
+            settings = Settings.ACTION_ACCESSIBILITY_SETTINGS)
+    )
+}
+
+@Composable
+fun PermissionWizard(onDone: () -> Unit) {
+    val context = LocalContext.current
+    val all = remember { steps() }
+    var index by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    var refresh by remember { mutableStateOf(0) }
+    var denied by remember(index) { mutableStateOf(false) }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) refresh++ }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        denied = result.values.any { !it }
+        refresh++
+    }
+    val step = all[index]
+    val granted = refresh.let {
+        when (step.settings) {
+            Settings.ACTION_MANAGE_WRITE_SETTINGS -> Settings.System.canWrite(context)
+            Settings.ACTION_ACCESSIBILITY_SETTINGS -> MersanaAccessibilityService.instance != null
+            else -> step.permissions.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+        }
+    }
+    val appUri = Uri.parse("package:${context.packageName}")
+    fun next() { if (index < all.lastIndex) index++ else onDone() }
+    BackHandler { if (index > 0) index-- else onDone() }
+
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()
+            .verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("مرحله ${index + 1} از ${all.size}", color = MaterialTheme.colorScheme.onBackground)
+        LinearProgressIndicator(progress = { (index + 1f) / all.size }, modifier = Modifier.fillMaxWidth())
+        Text(step.title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+        MersanaSectionCard {
+            Text("چرا لازم است؟", style = MaterialTheme.typography.titleMedium)
+            Text(step.why, style = MaterialTheme.typography.bodyLarge)
+        }
+        MersanaSectionCard {
+            Text("قدم به قدم", style = MaterialTheme.typography.titleMedium)
+            Text(step.how, style = MaterialTheme.typography.bodyLarge)
+        }
+        if (granted) {
+            Button(::next, Modifier.fillMaxWidth()) { Text("فعال شد ✓ ادامه") }
+        } else {
+            Button({
+                if (step.settings == null) ask.launch(step.permissions.toTypedArray())
+                else context.startActivity(
+                    if (step.settings == Settings.ACTION_MANAGE_WRITE_SETTINGS) Intent(step.settings, appUri) else Intent(step.settings)
+                )
+            }, Modifier.fillMaxWidth()) { Text(if (step.settings == null) "اجازه می‌دهم" else "باز کردن تنظیمات") }
+            if (denied) {
+                Text("اگر پنجره اجازه باز نمی‌شود، از تنظیمات برنامه بخش مجوزها آن را روشن کنید.", color = MaterialTheme.colorScheme.error)
+                OutlinedButton({ context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, appUri)) },
+                    Modifier.fillMaxWidth()) { Text("تنظیمات برنامه") }
+            }
+            TextButton(::next, Modifier.fillMaxWidth()) { Text("فعلاً رد می‌کنم") }
+        }
+    }
+}
+
+@Composable
+fun GuideScreen(onPermissions: () -> Unit) {
+    val topics = listOf(
+        "شروع سریع" to "۱. در صفحه گفتار، مدل فارسی را دانلود کنید (فقط یک بار).\n۲. در خانه دکمه میکروفون را بزنید.\n۳. فرمان را بگویید و مکث کنید. ضبط برای فرمان بعدی ادامه دارد.\n۴. برای پایان، دکمه توقف را بزنید.",
+        "دستیار پس‌زمینه" to "«فعال‌سازی دستیار» را بزنید، سپس بگویید «مرسانا» و بعد فرمان را. «توقف اضطراری» دستیار را خاموش می‌کند.",
+        "چراغ قوه و صدا" to "«چراغ قوه رو روشن کن»\n«چراغ قوه رو خاموش کن»\n«صدا رو زیاد کن»\n«آهنگ بعدی»",
+        "تماس و پیام" to "«به رضا زنگ بزن»\n«به رضا پیام بده سلام»\nنام را مانند مخاطبین بگویید. ارسال پیام را خودتان تأیید می‌کنید.",
+        "برنامه‌ها و نور" to "«تلگرام رو باز کن»\n«نور صفحه رو کم کن»",
+        "تاریخچه و تنظیمات" to "تاریخچه فرمان‌ها از «دسترسی سریع» در خانه باز می‌شود. ظاهر، زبان و تأیید عملیات حساس در تنظیمات است.",
+        "مشکل دارید؟" to "در محیط آرام و شمرده صحبت کنید و مطمئن شوید مجوزها فعال‌اند."
+    )
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Text("راهنمای استفاده", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground) }
+        item { Button(onPermissions, Modifier.fillMaxWidth()) { Text("فعال‌سازی قدم به قدم مجوزها") } }
+        items(topics.size) { i ->
+            MersanaSectionCard {
+                Text(topics[i].first, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(8.dp))
+                Text(topics[i].second, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
+}

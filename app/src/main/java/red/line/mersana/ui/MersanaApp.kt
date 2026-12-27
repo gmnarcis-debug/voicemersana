@@ -100,9 +100,23 @@ fun MersanaApp(viewModel: MersanaViewModel) {
         }
     }
 
+    val prefs = androidx.compose.ui.platform.LocalContext.current
+        .getSharedPreferences("onboarding", android.content.Context.MODE_PRIVATE)
+    var showWizard by rememberSaveable { mutableStateOf(!prefs.getBoolean("done", false)) }
+
     MersanaTheme(themeMode = settings.themeMode) {
         if (showSplash) {
             SplashScreen()
+            return@MersanaTheme
+        }
+        if (showWizard) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                red.line.mersana.ui.screens.PermissionWizard(onDone = {
+                    prefs.edit().putBoolean("done", true).apply()
+                    showWizard = false
+                    viewModel.refreshPermissions()
+                })
+            }
             return@MersanaTheme
         }
         CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
@@ -208,7 +222,8 @@ fun MersanaApp(viewModel: MersanaViewModel) {
                                 onStartRecording = viewModel::startSpeechTest,
                                 onStopRecording = viewModel::stopSpeechTest,
                                 onRefreshPermissions = viewModel::refreshPermissions,
-                                onOpenSpeech = { navigateTo(MersanaRoutes.ROUTE_SPEECH_LAB) }
+                                onOpenSpeech = { navigateTo(MersanaRoutes.ROUTE_SPEECH_LAB) },
+                                onOpenGuide = { navigateTo(MersanaRoutes.ROUTE_GUIDE) }
                             )
                         }
                         composable(MersanaRoutes.ROUTE_SPEECH_LAB) {
@@ -269,6 +284,9 @@ fun MersanaApp(viewModel: MersanaViewModel) {
                                 onTogglePersistentNotification = viewModel::setPersistentNotification,
                                 onNavigateAbout = { navigateTo(MersanaRoutes.ROUTE_ABOUT) }
                             )
+                        }
+                        composable(MersanaRoutes.ROUTE_GUIDE) {
+                            red.line.mersana.ui.screens.GuideScreen(onPermissions = { showWizard = true })
                         }
                         composable(MersanaRoutes.ROUTE_ABOUT) {
                             AboutScreen(strings = strings)

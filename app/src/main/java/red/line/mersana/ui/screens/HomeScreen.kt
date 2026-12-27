@@ -107,6 +107,7 @@ fun HomeScreen(
     onStopRecording: () -> Unit,
     onRefreshPermissions: () -> Unit,
     onOpenSpeech: () -> Unit,
+    onOpenGuide: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val semantic = LocalMersanaSemanticColors.current
@@ -187,6 +188,12 @@ fun HomeScreen(
         item {
             RecorderCard(recognitionState, strings.isRtl, permissions.microphoneGranted,
                 onStartRecording, onStopRecording, onRefreshPermissions, onOpenSpeech)
+        }
+
+        item {
+            androidx.compose.material3.FilledTonalButton(onOpenGuide, Modifier.fillMaxWidth().height(52.dp).testTag("guide_button")) {
+                Text(if (strings.isRtl) "راهنمای استفاده از برنامه" else "How to use")
+            }
         }
 
         // Hero Assistant Core Card (crisp white surface with subtle elevation in Minimal Light)

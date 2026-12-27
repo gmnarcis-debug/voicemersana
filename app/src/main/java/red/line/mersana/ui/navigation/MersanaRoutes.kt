@@ -6,5 +6,6 @@ object MersanaRoutes {
     const val ROUTE_PERMISSIONS = "permissions"
     const val ROUTE_HISTORY = "history"
     const val ROUTE_SETTINGS = "settings"
+    const val ROUTE_GUIDE = "guide"
     const val ROUTE_ABOUT = "about"
 }

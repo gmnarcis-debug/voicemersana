@@ -227,7 +227,11 @@ class MersanaViewModel(
         container.wakeWordEngine.resume(VoiceForegroundService.serviceState.value.isRunning)
     }
 
+    /** True while recording should restart by itself after each command. */
+    private var keepListening = false
+
     fun startSpeechTest() {
+        keepListening = true
         _modelImportMessage.value = null
         viewModelScope.launch {
             // Only one recorder can use the mic: pause the assistant until the test ends.
@@ -248,7 +252,7 @@ class MersanaViewModel(
                         val language = container.sttEngine.activeLanguage.value.toCommandLanguage()
                         if (container.commandParser.parse(said, language).actionType != red.line.mersana.commands.ActionType.UNKNOWN) {
                             kotlinx.coroutines.delay(1_500)
-                            stopSpeechTest()
+                            finishSpeech()
                         }
                     }
             }
@@ -267,12 +271,18 @@ class MersanaViewModel(
 
     /** Leaving the app ends a manual recording and hands the mic back to the assistant. */
     fun onAppHidden() {
+        keepListening = false
         if (container.sttEngine.state.value == SttEngineState.Listening) {
             container.sttEngine.stop()
         }
     }
 
     fun stopSpeechTest() {
+        keepListening = false
+        finishSpeech()
+    }
+
+    private fun finishSpeech() {
         viewModelScope.launch {
             when (val result = container.sttEngine.stopAndFinalize()) {
                 is MersanaResult.Success -> {
@@ -299,6 +309,11 @@ class MersanaViewModel(
                     } else {
                         _parsedSpeechCommand.value = null
                     }
+                    // Listen again for the next command unless the user stopped or left the app.
+                    if (keepListening) {
+                        kotlinx.coroutines.delay(1_200)
+                        if (keepListening) startSpeechTest()
+                    }
                 }
                 is MersanaResult.Error -> {
                     _modelImportMessage.value = DryRunFeedback(result.code, result.message, isError = true)
@@ -309,6 +324,7 @@ class MersanaViewModel(
     }
 
     fun clearSpeechResult() {
+        keepListening = false
         _lastSpeechResult.value = null
         _parsedSpeechCommand.value = null
         _modelImportMessage.value = null
