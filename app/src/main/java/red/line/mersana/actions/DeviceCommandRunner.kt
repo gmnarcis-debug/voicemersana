@@ -347,6 +347,9 @@ class DeviceCommandRunner(
         fun clean(s: String) = s.replace("\u200C", "").replace(" ", "").replace('ي', 'ی').replace('ك', 'ک').lowercase()
         val match = apps.firstOrNull { clean(it.first) in wanted }
             ?: apps.firstOrNull { app -> wanted.any { it.length > 2 && (clean(app.first).contains(it) || app.second.contains(it)) } }
+            ?: PersianAppNames.find(name, apps.map { it.first to it.second }) { category ->
+                pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(category), 0).map { it.activityInfo.packageName }
+            }?.let { apps[it] }
             ?: AppNameMatcher.find(name, apps.map { it.first to it.second })?.let { apps[it] }
             ?: return command.done(false, "برنامهٔ «$name» پیدا نشد.")
         val intent = pm.getLaunchIntentForPackage(match.second)

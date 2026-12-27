@@ -73,6 +73,7 @@ class RuleBasedCommandParser(
             listOf("پیام بده", "پیام بفرست", "اس ام اس").any { lower.contains(it) } -> ActionType.SEND_MESSAGE
             listOf("زنگ بزن", "تماس بگیر").any { lower.contains(it) } -> ActionType.CALL_CONTACT
             system.any { lower.contains(it) } && switching.any { lower.contains(it) } -> ActionType.SYSTEM_TOGGLE
+            wantsOpen && listOf("مدیریت فایل", "مدیر فایل", "فایل منیجر", "file manager").any { lower.contains(it) } -> ActionType.OPEN_APP
             wantsOpen && listOf("چراغ", "فلش", "flashlight", "فایل", "file").none { lower.contains(it) } -> ActionType.OPEN_APP
             lower.contains("چراغ") || lower.contains("فلش") || lower.contains("flashlight") -> ActionType.TOGGLE_FLASHLIGHT
             lower.contains("روشنایی") || lower.contains("نور ") || lower.contains("brightness") -> ActionType.ADJUST_BRIGHTNESS
